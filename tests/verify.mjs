@@ -14,7 +14,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync, gzipSync } from 'node:zlib'
-import { acceptForDecode, buildPayload, decodeResponse, generate, generateUrlCandidates, insideFreeBand, readBaseImage, sniffImage, MAX_SOURCE_BYTES, MAX_SOURCE_PIXELS } from '../lib/nai.js'
+import { acceptForDecode, buildPayload, decodeResponse, generate, generateUrlCandidates, insideFreeBand, readBaseImage, sniffImage, unzip, MAX_SOURCE_BYTES, MAX_SOURCE_PIXELS } from '../lib/nai.js'
 import { readNaiImage, readStealth, imageKind } from '../lib/png-meta.js'
 import { KeyPool } from '../lib/keypool.js'
 import { ucPresetText } from '../lib/uc-presets.js'
@@ -2135,6 +2135,30 @@ await check('extractReleaseZip rejects Zip Slip traversal entries', async () => 
   const stage = await mkdtemp(join(tmpdir(), 'dsh-nai-zipslip-'))
   try {
     await assert.rejects(() => extractReleaseZip(badZip, stage), /outside the allowed directory/)
+  } finally {
+    await rm(stage, { recursive: true, force: true })
+  }
+})
+
+await check('unzip keeps 64-entry cap for NovelAI images while extractReleaseZip unpacks >64-entry releases', async () => {
+  const entries = [
+    { name: 'dsh-nai-imagegen-friend/plugin/dsh-nai-imagegen/package.json', data: '{"version":"1.0.9"}' },
+    { name: 'dsh-nai-imagegen-friend/plugin/dsh-nai-imagegen/index.js', data: 'export const ok = true\n' },
+    { name: 'dsh-nai-imagegen-friend/plugin/dsh-nai-imagegen/client.js', data: '// client\n' },
+    { name: 'dsh-nai-imagegen-friend/plugin/dsh-nai-imagegen/antigravity/package.json', data: '{"version":"1.0.9"}' }
+  ]
+  for (let i = 0; i < 116; i += 1) {
+    entries.push({ name: `dsh-nai-imagegen-friend/plugin/dsh-nai-imagegen/lib/part-${i}.js`, data: `export const n = ${i}\n` })
+  }
+  const largeZip = makeStoredZip(entries)
+  assert.throws(() => unzip(largeZip), /too many entries \(120 > 64\)/)
+  assert.equal(unzip(largeZip, { maxEntries: 4096 }).length, 120)
+
+  const stage = await mkdtemp(join(tmpdir(), 'dsh-nai-largezip-'))
+  try {
+    const res = await extractReleaseZip(largeZip, stage)
+    assert.equal(res.version, '1.0.9')
+    assert.equal(res.files.length, 120)
   } finally {
     await rm(stage, { recursive: true, force: true })
   }

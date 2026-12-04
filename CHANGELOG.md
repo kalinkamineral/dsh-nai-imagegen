@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05 · 1.0.9
+
+### Fixed
+
+- **分离 ZIP 解压条目上限，彻底修复 ZIP 安装方式自动更新报 `too many entries (107 > 64)` 的问题**：`lib/nai.js` 的 `unzip(buf, options)` 现支持按调用方传入 `maxEntries` / `maxMemberBytes` / `maxTotalBytes`；NovelAI 出图响应仍保持严格的默认 `64` 条目上限以防解压炸弹，而 `lib/updater.js` 的 `extractReleaseZip()` 单独传入 `maxEntries: 4096`（单文件 64 MiB、总量 128 MiB 上限不变），避免发布包文件数超过 64 后触发更新器自锁。
+
 ## 2026-12-04 · 1.0.8
 
 ### Added
