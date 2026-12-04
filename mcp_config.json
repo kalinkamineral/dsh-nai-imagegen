@@ -2,7 +2,10 @@
   "mcpServers": {
     "nai": {
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/antigravity/server/mcp-server.mjs"]
+      "args": ["${PLUGIN_ROOT}/antigravity/server/mcp-server.mjs"],
+      "env": {
+        "NAI_PLUGIN_DATA_HOME": "${PLUGIN_DATA}"
+      }
     }
   }
 }

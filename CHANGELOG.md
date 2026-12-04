@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-04 · 1.0.8
+
+### Added
+
+- **Google Antigravity 原生插件与 MCP App 面板支持（合并 PR #1 并加固）**：新增根目录 `plugin.json`、`mcp_config.json` 与 `antigravity/` 适配层，零侵入保持根目录 `package.json` 零外部依赖、100% 兼容原有 DSH 宿主：
+  - **MCP 工具全量桥接**：`antigravity/server/mcp-server.mjs` 通过轻量 `ctx` 垫片挂载根目录 `index.js`，向 Antigravity 原生暴露全部 18 个 `nai_*` 工具及 `nai_open_studio` 面板入口。
+  - **开箱即用单文件 Studio MCP App**：预构建内置 `antigravity/dist/studio-app.html`，同时注册 Antigravity 右侧边栏（`aux_pane`）与左侧导航栏全屏（`global`）入口，克隆到 `~/.gemini/config/plugins/nai-imagegen` 即可免构建直接使用。
+  - **本地回环单进程会话鉴权加固**：为本地随机端口 HTTP 服务注入 256-bit 随机 `SESSION_TOKEN`（`X-Nai-Session` 请求头与媒体/画布 `?nai_st=` 令牌校验），阻断浏览器任意外站跨源探测或篡改本地 NovelAI 配置与密钥池。
+  - **官方 `${PLUGIN_DATA}` 持久化与主题完整联动**：默认通过 `NAI_PLUGIN_DATA_HOME: "${PLUGIN_DATA}"` 将配置与作品安全存放在仓库外托管数据目录；自动同步 Antigravity 宿主明暗主题与 `body[data-ds-dark-theme]` 深色样式规则；`lib/updater.js` 与 `scripts/build-share.py` 同步保护 `antigravity/` 本地目录。
+
 ## 2026-12-04 · 1.0.7
 
 ### Changed

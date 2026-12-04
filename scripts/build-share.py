@@ -21,11 +21,12 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME = 'dsh-nai-imagegen-friend'
 SKIP_DIRS = {
-    '.git', '.github', 'node_modules', '_in', '_out', 'logs', 'dist',
+    '.git', '.github', 'node_modules', '_in', '_out', 'logs',
     '__pycache__', '.analysis-archive', '.npm-store', '.npm-cache', '.cache', 'share'
 }
-# Generated previews and save-ready copies are the user's art, not code.
-SKIP_PREFIXES = ('assets/thumbs/', 'assets/full/')
+# Generated previews, root dist, and Antigravity runtime data are skipped;
+# prebuilt `antigravity/dist/studio-app.html` is kept so users get it out-of-the-box.
+SKIP_PREFIXES = ('dist/', 'assets/thumbs/', 'assets/full/', 'antigravity/data/')
 SKIP_FILES = {'.gitignore', '.gitattributes', 'config.json', 'config.local.json', '.env', '.DS_Store', 'Thumbs.db'}
 SKIP_SUFFIXES = ('.orig', '.bak', '.log', '.tmp', '.local')
 

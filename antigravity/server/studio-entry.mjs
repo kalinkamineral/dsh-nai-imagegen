@@ -7,63 +7,96 @@ import {
 } from '@modelcontextprotocol/ext-apps'
 
 const API_ORIGIN = window.__NAI_API_ORIGIN__ || ''
+const SESSION_TOKEN =
+  window.__NAI_SESSION_TOKEN__ && window.__NAI_SESSION_TOKEN__ !== '__NAI_INJECTED_TOKEN__'
+    ? window.__NAI_SESSION_TOKEN__
+    : ''
 const APP_VERSION = window.__NAI_VERSION__ || '1.0.0'
 
-function rewriteApiUrl(url) {
-  if (typeof url === 'string' && API_ORIGIN && url.startsWith('/nai-imagegen/api')) {
-    return `${API_ORIGIN}${url}`
+function isNaiApiUrl(url) {
+  if (typeof url !== 'string') return false
+  if (url.startsWith('/nai-imagegen/api')) return true
+  if (API_ORIGIN && url.startsWith(`${API_ORIGIN}/nai-imagegen/api`)) return true
+  return false
+}
+
+function rewriteApiUrl(url, withQueryToken = false) {
+  if (!isNaiApiUrl(url)) return url
+  let full = url.startsWith('/nai-imagegen/api') && API_ORIGIN ? `${API_ORIGIN}${url}` : url
+  if (withQueryToken && SESSION_TOKEN && !/[?&]nai_st=/.test(full)) {
+    full += `${full.includes('?') ? '&' : '?'}nai_st=${encodeURIComponent(SESSION_TOKEN)}`
   }
-  return url
+  return full
 }
 
 // Patch fetch so all relative `/nai-imagegen/api/*` requests hit the loopback server
-// cleanly even inside an isolated MCP App iframe origin.
+// with the per-session `X-Nai-Session` header inside the isolated MCP App iframe.
 if (API_ORIGIN && typeof window.fetch === 'function') {
   const nativeFetch = window.fetch.bind(window)
   window.fetch = (input, init) => {
-    if (typeof input === 'string') {
-      return nativeFetch(rewriteApiUrl(input), init)
-    }
-    if (input instanceof Request && input.url) {
-      const nextUrl = rewriteApiUrl(input.url)
-      if (nextUrl !== input.url) {
-        return nativeFetch(new Request(nextUrl, input), init)
+    const rawUrl = typeof input === 'string' ? input : input instanceof Request ? input.url : ''
+    if (isNaiApiUrl(rawUrl)) {
+      const nextUrl = rewriteApiUrl(rawUrl, false)
+      const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined))
+      if (SESSION_TOKEN) headers.set('X-Nai-Session', SESSION_TOKEN)
+      if (input instanceof Request) {
+        return nativeFetch(new Request(nextUrl, input), { ...init, headers })
       }
+      return nativeFetch(nextUrl, { ...init, headers })
     }
     return nativeFetch(input, init)
   }
 }
 
-// Patch Image so canvas reads (e.g. inpaint mask editor) never hit tainted-canvas errors
-// across the iframe origin -> 127.0.0.1 loopback boundary.
-if (API_ORIGIN && typeof window.Image === 'function') {
-  const NativeImage = window.Image
-  window.Image = function PatchedImage(width, height) {
-    const img = arguments.length > 0 ? new NativeImage(width, height) : new NativeImage()
-    img.crossOrigin = 'anonymous'
-    const proto = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
-    if (proto?.set && proto?.get) {
-      Object.defineProperty(img, 'src', {
+// Patch HTMLImageElement.prototype.src, HTMLAnchorElement.prototype.href, setAttribute,
+// and `new Image()` so React `<img>`/`<a>` elements and Inpaint `<canvas>` loads all carry
+// the loopback origin, `crossOrigin = 'anonymous'`, and `?nai_st=` session token.
+if (API_ORIGIN && typeof HTMLImageElement !== 'undefined') {
+  const imgSrcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
+  if (imgSrcDesc?.set && imgSrcDesc?.get) {
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return imgSrcDesc.get.call(this)
+      },
+      set(val) {
+        if (isNaiApiUrl(val)) {
+          this.crossOrigin = 'anonymous'
+          imgSrcDesc.set.call(this, rewriteApiUrl(val, true))
+        } else {
+          imgSrcDesc.set.call(this, val)
+        }
+      }
+    })
+  }
+  if (typeof HTMLAnchorElement !== 'undefined') {
+    const aHrefDesc = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, 'href')
+    if (aHrefDesc?.set && aHrefDesc?.get) {
+      Object.defineProperty(HTMLAnchorElement.prototype, 'href', {
         configurable: true,
+        enumerable: true,
         get() {
-          return proto.get.call(this)
+          return aHrefDesc.get.call(this)
         },
         set(val) {
-          if (typeof val === 'string' && val.startsWith('/nai-imagegen/api')) {
-            this.crossOrigin = 'anonymous'
-            proto.set.call(this, `${API_ORIGIN}${val}`)
-          } else {
-            proto.set.call(this, val)
-          }
+          aHrefDesc.set.call(this, isNaiApiUrl(val) ? rewriteApiUrl(val, true) : val)
         }
       })
     }
-    return img
   }
-  window.Image.prototype = NativeImage.prototype
+  const origSetAttr = Element.prototype.setAttribute
+  Element.prototype.setAttribute = function patchedSetAttribute(name, value) {
+    const lower = String(name).toLowerCase()
+    if ((lower === 'src' || lower === 'href') && isNaiApiUrl(String(value))) {
+      if (this.tagName === 'IMG') this.crossOrigin = 'anonymous'
+      return origSetAttr.call(this, name, rewriteApiUrl(String(value), true))
+    }
+    return origSetAttr.call(this, name, value)
+  }
 }
 
-// Receive the prebuilt upstream client bundle loaded right before/after this script.
+// Receive the prebuilt upstream client bundle loaded right before this script.
 let loadedModule = null
 window.__ModuleLoader__ = {
   load({ factory }) {
@@ -85,11 +118,21 @@ function makeTranslator(dict) {
   }
 }
 
+let currentTheme = 'light'
+function syncThemeDom(theme) {
+  if (!theme) return
+  currentTheme = theme
+  document.documentElement.dataset.theme = theme
+  if (document.body) {
+    document.body.toggleAttribute('data-ds-dark-theme', theme === 'dark')
+  }
+}
+
 function applyThemeContext(ctx) {
   if (!ctx) return
   if (ctx.theme) {
     applyDocumentTheme(ctx.theme)
-    document.documentElement.dataset.theme = ctx.theme
+    syncThemeDom(ctx.theme)
   }
   if (ctx.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables)
@@ -100,7 +143,7 @@ async function initMcpAppBridge() {
   // Only connect the MCP App postMessage bridge when embedded in an iframe.
   if (window.parent === window) {
     const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches
-    document.documentElement.dataset.theme = prefersDark ? 'dark' : 'light'
+    syncThemeDom(prefersDark ? 'dark' : 'light')
     return null
   }
   try {
@@ -118,6 +161,7 @@ async function initMcpAppBridge() {
 }
 
 function mountStudio() {
+  syncThemeDom(currentTheme)
   if (typeof window.__NAI_RUN_UPSTREAM_CLIENT__ === 'function') {
     window.__NAI_RUN_UPSTREAM_CLIENT__()
   }

@@ -13,6 +13,7 @@
  *   Antigravity's `aux_pane` and `global` sidebar entrypoints.
  */
 import http from 'node:http'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -21,9 +22,12 @@ import { createInterface } from 'node:readline'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ADAPTER_ROOT = resolve(__dirname, '..')
 const REPO_ROOT = resolve(__dirname, '..', '..')
-const DATA_HOME = process.env.NAI_PLUGIN_DATA_HOME || process.env.DSH_HOME || join(ADAPTER_ROOT, 'data')
+const rawPluginData = process.env.NAI_PLUGIN_DATA_HOME || ''
+const cleanPluginData = rawPluginData && !rawPluginData.includes('${') ? rawPluginData : ''
+const DATA_HOME = cleanPluginData || process.env.DSH_HOME || join(ADAPTER_ROOT, 'data')
 const STUDIO_BUNDLE_PATH = join(ADAPTER_ROOT, 'dist', 'studio-app.html')
 const STUDIO_URI = 'ui://nai-imagegen/studio.html'
+const SESSION_TOKEN = randomBytes(24).toString('hex')
 
 // Configure DSH_HOME BEFORE importing upstream modules so state paths resolve cleanly.
 process.env.DSH_HOME = DATA_HOME
@@ -91,40 +95,59 @@ const mockCtx = {
 
 upstream.apply(mockCtx)
 
-/** Load built studio HTML and inject the active loopback API base URL. */
+/** Load built studio HTML and inject the active loopback API base URL + session token. */
 async function buildStudioHtml(origin) {
   try {
     const template = await readFile(STUDIO_BUNDLE_PATH, 'utf8')
     return template
       .replaceAll('__NAI_INJECTED_ORIGIN__', origin)
+      .replaceAll('__NAI_INJECTED_TOKEN__', SESSION_TOKEN)
       .replace('<!--__NAI_BASE_TAG__-->', `<base href="${origin}/">`)
   } catch (err) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>NovelAI Studio</title></head><body style="font-family:system-ui,sans-serif;padding:24px;"><h2>NovelAI Studio bundle not built</h2><p>Run <code>npm install &amp;&amp; npm run build:studio</code> inside <code>antigravity/</code>.</p><p>${String(err?.message ?? err)}</p><p>API server running at: <code>${origin}/nai-imagegen/api</code></p></body></html>`
+    return `<!doctype html><html><head><meta charset="utf-8"><title>NovelAI Studio</title></head><body style="font-family:system-ui,sans-serif;padding:24px;"><h2>NovelAI Studio bundle not built</h2><p>Run <code>npm install &amp;&amp; npm run build:studio</code> inside <code>antigravity/</code>.</p><p>${String(err?.message ?? err)}</p></body></html>`
   }
 }
 
-/** Add permissive loopback CORS headers so the isolated MCP App iframe can talk to 127.0.0.1. */
+/** Constant-time check for the per-process loopback session token. */
+function hasValidSession(req, urlObj) {
+  const candidate = String(req.headers['x-nai-session'] || urlObj.searchParams.get('nai_st') || '')
+  if (candidate.length !== SESSION_TOKEN.length) return false
+  return timingSafeEqual(Buffer.from(candidate, 'utf8'), Buffer.from(SESSION_TOKEN, 'utf8'))
+}
+
+/** Add loopback CORS headers for authenticated MCP App iframe requests. */
 function applyCors(req, res) {
   const origin = req.headers.origin || '*'
   res.setHeader('Access-Control-Allow-Origin', origin === 'null' ? '*' : origin)
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Nai-Session')
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
 }
 
 let apiOrigin = 'http://127.0.0.1:0'
 
 const httpServer = http.createServer(async (req, res) => {
-  applyCors(req, res)
   if (req.method === 'OPTIONS') {
+    applyCors(req, res)
     res.statusCode = 204
     res.end()
     return
   }
 
-  const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname
+  const parsedUrl = new URL(req.url || '/', 'http://127.0.0.1')
+  const pathname = parsedUrl.pathname
 
-  // Health & browser fallback Studio page
+  // Require per-session token on both fallback UI and API routes so arbitrary websites
+  // visited in the user's browser cannot probe or mutate local NovelAI credentials/state.
+  if (!hasValidSession(req, parsedUrl)) {
+    applyCors(req, res)
+    res.statusCode = 403
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.end(JSON.stringify({ error: 'Forbidden: invalid or missing session token' }))
+    return
+  }
+
+  // Browser fallback Studio page (never sets Access-Control-Allow-Origin)
   if (pathname === '/' || pathname === '/studio' || pathname === '/studio.html') {
     const html = await buildStudioHtml(apiOrigin)
     res.statusCode = 200
@@ -132,6 +155,13 @@ const httpServer = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.end(html)
     return
+  }
+
+  applyCors(req, res)
+  if (parsedUrl.searchParams.has('nai_st')) {
+    parsedUrl.searchParams.delete('nai_st')
+    const qs = parsedUrl.searchParams.toString()
+    req.url = qs ? `${pathname}?${qs}` : pathname
   }
 
   for (const route of webRoutes) {
@@ -240,14 +270,14 @@ function studioResourceDescriptor() {
 
 async function handleToolCall(name, args) {
   if (name === 'nai_open_studio') {
-    let statusSummary = `NovelAI Studio is ready.\nLocal Studio URL (browser fallback): ${apiOrigin}/`
+    let statusSummary = 'NovelAI Studio is ready in the side pane.'
     const statusTool = registeredTools.get('nai_status')
     if (statusTool) {
       try {
         const val = await statusTool.execute({}, { signal: new AbortController().signal })
         const rendered = statusTool.output?.render?.({}, val)
         const text = Array.isArray(rendered) ? rendered.map((b) => b.text).join('\n') : ''
-        if (text) statusSummary = `${text}\n\nLocal Studio URL: ${apiOrigin}/`
+        if (text) statusSummary = text
       } catch {
         // ignore
       }
@@ -256,7 +286,6 @@ async function handleToolCall(name, args) {
       content: [{ type: 'text', text: statusSummary }],
       structuredContent: {
         apiOrigin,
-        studioUrl: `${apiOrigin}/`,
         dataHome: DATA_HOME,
         toolCount: registeredTools.size
       }

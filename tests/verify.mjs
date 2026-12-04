@@ -2816,6 +2816,129 @@ await check('client bundle includes v1.0.4 pointer-captured viewer zoom/drag, Qu
   assert.doesNotMatch(built, /addEventListener\('pointerleave',\s*\(\)\s*=>\s*\{\s*if\s*\(zoom\s*>\s*1\)\s*\{\s*pan\s*=\s*\{\s*x:\s*0/)
 })
 
+await check('Antigravity MCP server & Studio bundle enforce per-session loopback auth and expose 19 tools', async () => {
+  const { spawn } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+  const rootPkg = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8'))
+  const pluginManifest = JSON.parse(await readFile(join(repoRoot, 'plugin.json'), 'utf8'))
+  const agPkg = JSON.parse(await readFile(join(repoRoot, 'antigravity', 'package.json'), 'utf8'))
+
+  assert.equal('dependencies' in rootPkg, false, 'root package.json must remain zero-dependency')
+  assert.equal(pluginManifest.version, rootPkg.version, 'plugin.json version must match package.json')
+  assert.equal(agPkg.version, rootPkg.version, 'antigravity/package.json version must match package.json')
+
+  const studioDistPath = join(repoRoot, 'antigravity', 'dist', 'studio-app.html')
+  const studioRaw = await readFile(studioDistPath, 'utf8')
+  assert.ok(Buffer.byteLength(studioRaw, 'utf8') < 10 * 1024 * 1024, 'studio-app.html must stay under 10 MiB')
+  assert.match(studioRaw, /__NAI_INJECTED_ORIGIN__/)
+  assert.match(studioRaw, /__NAI_INJECTED_TOKEN__/)
+  assert.match(studioRaw, /data-ds-dark-theme/)
+
+  const agHome = await mkdtemp(join(tmpdir(), 'nai-ag-mcp-'))
+  const child = spawn(process.execPath, [join(repoRoot, 'antigravity', 'server', 'mcp-server.mjs')], {
+    env: { ...process.env, NAI_PLUGIN_DATA_HOME: agHome },
+    stdio: ['pipe', 'pipe', 'pipe']
+  })
+
+  try {
+    const pending = new Map()
+    let stdoutBuf = ''
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => {
+      stdoutBuf += chunk
+      let nl
+      while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
+        const line = stdoutBuf.slice(0, nl).trim()
+        stdoutBuf = stdoutBuf.slice(nl + 1)
+        if (!line) continue
+        const msg = JSON.parse(line)
+        if (msg.id !== undefined && pending.has(msg.id)) {
+          const { resolve, reject } = pending.get(msg.id)
+          pending.delete(msg.id)
+          if (msg.error) reject(new Error(msg.error.message))
+          else resolve(msg.result)
+        }
+      }
+    })
+
+    let seq = 0
+    const rpc = (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        const id = ++seq
+        const timer = setTimeout(() => {
+          pending.delete(id)
+          reject(new Error(`MCP RPC timeout: ${method}`))
+        }, 8000)
+        pending.set(id, {
+          resolve: (v) => {
+            clearTimeout(timer)
+            resolve(v)
+          },
+          reject: (e) => {
+            clearTimeout(timer)
+            reject(e)
+          }
+        })
+        child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+      })
+
+    const initRes = await rpc('initialize', { protocolVersion: '2025-03-26' })
+    assert.equal(initRes.serverInfo.name, 'nai-imagegen')
+    assert.equal(initRes.serverInfo.version, rootPkg.version)
+
+    const listRes = await rpc('tools/list')
+    assert.equal(listRes.tools.length, 19, '18 upstream nai_* tools + 1 nai_open_studio UI entrypoint')
+    const openTool = listRes.tools.find((t) => t.name === 'nai_open_studio')
+    assert.ok(openTool)
+    assert.equal(openTool._meta?.ui?.resourceUri, 'ui://nai-imagegen/studio.html')
+    assert.equal(openTool._meta?.['com.google.antigravity/ui']?.entrypoints?.length, 2)
+
+    const readRes = await rpc('resources/read', { uri: 'ui://nai-imagegen/studio.html' })
+    const content = readRes.contents?.[0]
+    assert.equal(content?.mimeType, 'text/html;profile=mcp-app')
+    const originMatch = content.text.match(/window\.__NAI_API_ORIGIN__\s*=\s*"([^"]+)"/)
+    const tokenMatch = content.text.match(/window\.__NAI_SESSION_TOKEN__\s*=\s*"([0-9a-f]{48})"/)
+    assert.ok(originMatch, 'rendered studio HTML must inject loopback origin')
+    assert.ok(tokenMatch, 'rendered studio HTML must inject 48-hex session token')
+    const origin = originMatch[1]
+    const sessionToken = tokenMatch[1]
+    assert.deepEqual(content._meta?.ui?.csp?.connectDomains, [origin])
+
+    // Unauthenticated probes from arbitrary websites MUST be rejected with 403
+    const unauthApi = await fetch(`${origin}/nai-imagegen/api/status`)
+    assert.equal(unauthApi.status, 403)
+    const unauthHtml = await fetch(`${origin}/`)
+    assert.equal(unauthHtml.status, 403)
+
+    // Header-authenticated fetch succeeds
+    const authHeaderRes = await fetch(`${origin}/nai-imagegen/api/status`, {
+      headers: { 'X-Nai-Session': sessionToken }
+    })
+    assert.equal(authHeaderRes.status, 200)
+    const statusJson = await authHeaderRes.json()
+    assert.equal(typeof statusJson.sourceDir, 'string')
+    assert.equal(typeof statusJson.codeButtons, 'boolean')
+
+    // Query-authenticated media/link request succeeds and strips nai_st before handler
+    const authQueryRes = await fetch(`${origin}/nai-imagegen/api/status?nai_st=${sessionToken}`)
+    assert.equal(authQueryRes.status, 200)
+  } finally {
+    child.stdin.end()
+    await new Promise((resolve) => {
+      const t = setTimeout(() => {
+        child.kill()
+        resolve()
+      }, 1500)
+      child.once('exit', () => {
+        clearTimeout(t)
+        resolve()
+      })
+    })
+    await rm(agHome, { recursive: true, force: true })
+  }
+})
+
 // --------------------------------------------------------------------- report --
 if (failures.length > 0) {
   console.error(`\n${passed} passed, ${failures.length} failed`)

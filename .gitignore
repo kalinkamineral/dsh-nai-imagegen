@@ -26,14 +26,13 @@ logs/
 .analysis-archive/
 
 # release bundle build output
-dist/
+/dist/
 
 # Generated previews (thumbnails and save-ready copies) — never commit user art
 assets/thumbs/
 assets/full/
 
-# Antigravity adapter local dependencies, built bundle & runtime data (never commit tokens/user art)
+# Antigravity adapter local dependencies & runtime data (never commit tokens/user art; prebuilt dist/studio-app.html is tracked for zero-build clone)
 antigravity/node_modules/
-antigravity/dist/
 antigravity/data/
 

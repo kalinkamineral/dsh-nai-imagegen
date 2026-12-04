@@ -107,6 +107,7 @@ ${safeStyle(upstreamSideCss)}
   <div id="root"></div>
   <script>
     window.__NAI_API_ORIGIN__ = "__NAI_INJECTED_ORIGIN__";
+    window.__NAI_SESSION_TOKEN__ = "__NAI_INJECTED_TOKEN__";
     window.__NAI_VERSION__ = ${JSON.stringify(pkgVersion)};
     window.__NAI_RUN_UPSTREAM_CLIENT__ = function () {
 ${safeScript(upstreamClientJs)}

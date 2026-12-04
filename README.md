@@ -45,6 +45,16 @@ dsh plugin --profile desktop add "<克隆后的绝对路径>"
 dsh plugin --profile web add /root/.dsh/dsh-go/plugins/dsh-nai-imagegen
 ```
 
+### Google Antigravity
+
+直接将仓库克隆到 Antigravity 全局插件目录（已内置预构建 Studio 面板，免安装依赖）：
+
+```sh
+git clone https://github.com/kalinkamineral/dsh-nai-imagegen.git ~/.gemini/config/plugins/nai-imagegen
+```
+
+随后在 Antigravity 的 **Customizations → Plugins** 中启用 **NovelAI ImageGen** 即可使用全部 `nai_*` 工具与侧栏 **NovelAI Studio** 面板。详见 [antigravity/README.md](antigravity/README.md)。
+
 ## 配置
 
 侧栏 NovelAI → 设置 → 连接：

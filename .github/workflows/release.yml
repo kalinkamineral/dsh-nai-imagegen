@@ -37,6 +37,11 @@ jobs:
             echo "Release tag ($tag) does not match package.json version (v$pkg_ver)" >&2
             exit 1
           fi
+      - name: Build Antigravity Studio bundle
+        run: |
+          cd antigravity
+          npm ci --no-audit --no-fund
+          npm run build:studio
       - name: Build the friend bundle and checksums
         run: |
           python3 scripts/build-share.py
