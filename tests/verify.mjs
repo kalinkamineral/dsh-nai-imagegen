@@ -2560,15 +2560,17 @@ await check('buildPayload encodes NovelAI V4.5 and V5 Precise Reference (charact
     sampler: 'k_euler_ancestral',
     preciseRefs: [
       { base64: `data:image/png;base64,${b64}`, type: 'character', strength: 2.5, fidelity: 0.8, preferSameOutfit: true },
-      { base64: b64, type: 'outfit', strength: 1.2, fidelity: 1.0 }
+      { base64: b64, type: 'outfit', strength: 1.2, fidelity: 1.0 },
+      { base64: b64, type: 'character&style', strength: 1.0, fidelity: 0.5, preferSameOutfit: false }
     ]
   })
-  assert.deepEqual(v5Body.parameters.director_reference_images, [b64, b64])
-  assert.deepEqual(v5Body.parameters.director_reference_strength_values, [2.5, 1.2])
-  assert.deepEqual(v5Body.parameters.director_reference_secondary_strength_values, [0.2, 0])
-  assert.deepEqual(v5Body.parameters.director_reference_information_extracted, [1, 1])
-  assert.equal(v5Body.parameters.director_reference_descriptions[0].caption.base_caption, 'character&outfit')
-  assert.equal(v5Body.parameters.director_reference_descriptions[1].caption.base_caption, 'outfit')
+  assert.deepEqual(v5Body.parameters.director_reference_images, [b64, b64, b64])
+  assert.deepEqual(v5Body.parameters.director_reference_strength_values, [2.5, 1.2, 1.0])
+  assert.deepEqual(v5Body.parameters.director_reference_secondary_strength_values, [0, 0, 0])
+  assert.deepEqual(v5Body.parameters.director_reference_information_extracted, [1, 1, 1])
+  assert.equal(v5Body.parameters.director_reference_descriptions[0].caption.base_caption, 'character_mainoutfit')
+  assert.equal(v5Body.parameters.director_reference_descriptions[1].caption.base_caption, 'costume')
+  assert.equal(v5Body.parameters.director_reference_descriptions[2].caption.base_caption, 'character&style_anyoutfit')
 
   // V4.5 clamps strength to 1.0 and rejects outfit reference.
   const v45Body = buildPayload({
