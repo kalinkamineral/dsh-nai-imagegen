@@ -50,8 +50,32 @@ try {
   // fallback to default version
 }
 
-// Dynamically import repository root `index.js` AFTER setting DSH_HOME.
+// Dynamically import repository root `index.js` and the Antigravity LLM adapter AFTER setting DSH_HOME.
 const upstream = await import(pathToFileURL(join(REPO_ROOT, 'index.js')).href)
+const { createAntigravityLlmAdapter } = await import(pathToFileURL(join(__dirname, 'llm-adapter.mjs')).href)
+
+/** @type {Record<string, any>} */
+let clientCapabilities = {}
+/** @type {Map<string, { resolve: (v: any) => void, reject: (e: Error) => void, timer: any }>} */
+const pendingClientRequests = new Map()
+let serverReqSeq = 0
+
+function requestMcpClient(method, params = {}, timeoutMs = 180000) {
+  return new Promise((resolveReq, rejectReq) => {
+    const id = `srv-${++serverReqSeq}`
+    const timer = setTimeout(() => {
+      pendingClientRequests.delete(id)
+      rejectReq(new Error(`MCP client request timeout: ${method}`))
+    }, timeoutMs)
+    pendingClientRequests.set(id, { resolve: resolveReq, reject: rejectReq, timer })
+    sendMessage({ jsonrpc: '2.0', id, method, params })
+  })
+}
+
+const llmAdapter = createAntigravityLlmAdapter({
+  hasMcpSampling: () => Boolean(clientCapabilities?.sampling),
+  requestMcpClient
+})
 
 /** @type {Map<string, any>} */
 const registeredTools = new Map()
@@ -87,8 +111,10 @@ const mockCtx = {
       logErr('effect error:', err?.message ?? String(err))
     }
   },
-  get() {
-    // Optional DSH host services (llm, agentDefaultModel, attachments) are absent here.
+  get(serviceName) {
+    if (serviceName === 'llm') return llmAdapter.llmService
+    if (serviceName === 'agentDefaultModel') return llmAdapter.agentDefaultModelService
+    if (serviceName === 'attachments') return llmAdapter.attachmentsService
     return undefined
   }
 }
@@ -168,6 +194,50 @@ const httpServer = http.createServer(async (req, res) => {
     parsedUrl.searchParams.delete('nai_st')
     const qs = parsedUrl.searchParams.toString()
     req.url = qs ? `${pathname}?${qs}` : pathname
+  }
+
+  // Antigravity standalone LLM configuration routes (only present in MCP adapter, never touches DSH host)
+  if (pathname.startsWith('/nai-imagegen/api/antigravity/llm')) {
+    const sendApiJson = (status, data) => {
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(JSON.stringify(data))
+    }
+    const readBodyJson = async () => {
+      const chunks = []
+      let total = 0
+      for await (const chunk of req) {
+        total += chunk.length
+        if (total > 1024 * 1024) throw new Error('Request body too large')
+        chunks.push(chunk)
+      }
+      const text = Buffer.concat(chunks).toString('utf8').trim()
+      return text ? JSON.parse(text) : {}
+    }
+    try {
+      if (req.method === 'GET' && pathname === '/nai-imagegen/api/antigravity/llm') {
+        const refreshAgy = parsedUrl.searchParams.get('refresh') === '1'
+        return sendApiJson(200, await llmAdapter.getSnapshot({ refreshAgy }))
+      }
+      if (req.method === 'POST' && pathname === '/nai-imagegen/api/antigravity/llm') {
+        const body = await readBodyJson()
+        await llmAdapter.saveCustomConfig(body)
+        return sendApiJson(200, await llmAdapter.getSnapshot())
+      }
+      if (req.method === 'POST' && pathname === '/nai-imagegen/api/antigravity/llm/fetch-models') {
+        const body = await readBodyJson()
+        return sendApiJson(200, await llmAdapter.fetchRemoteModels(body))
+      }
+      if (req.method === 'POST' && pathname === '/nai-imagegen/api/antigravity/llm/test') {
+        const body = await readBodyJson()
+        return sendApiJson(200, await llmAdapter.testCustomConnection(body))
+      }
+      return sendApiJson(404, { error: 'Not found' })
+    } catch (err) {
+      return sendApiJson(Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 400, {
+        error: String(err?.message ?? err)
+      })
+    }
   }
 
   for (const route of webRoutes) {
@@ -334,6 +404,7 @@ async function handleRequest(msg) {
     switch (method) {
       case 'initialize': {
         const clientVersion = params?.protocolVersion || '2025-03-26'
+        clientCapabilities = params?.capabilities && typeof params.capabilities === 'object' ? params.capabilities : {}
         sendResult(id, {
           protocolVersion: clientVersion,
           capabilities: {
@@ -401,6 +472,15 @@ rl.on('line', (line) => {
     msg = JSON.parse(trimmed)
   } catch (err) {
     logErr('Invalid JSON from stdin:', err?.message ?? String(err))
+    return
+  }
+  // Handle JSON-RPC responses to server-initiated requests (e.g. sampling/createMessage)
+  if (msg.method === undefined && msg.id !== undefined && pendingClientRequests.has(String(msg.id))) {
+    const entry = pendingClientRequests.get(String(msg.id))
+    pendingClientRequests.delete(String(msg.id))
+    clearTimeout(entry.timer)
+    if (msg.error) entry.reject(new Error(String(msg.error?.message ?? 'MCP client request failed')))
+    else entry.resolve(msg.result)
     return
   }
   handleRequest(msg).catch((err) => logErr('Unhandled request error:', err?.message ?? String(err)))

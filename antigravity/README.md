@@ -43,6 +43,10 @@ npm install
 npm run build:studio
 ```
 
-## 已知差异（相较 DSH 宿主）
+## 提示词模型（AI 写词 / 图片反推 / 从图生成角色 DNA）
 
-- Antigravity MCP 环境中不存在 DSH 宿主内部服务 `ctx.get('llm')`、`agentDefaultModel` 与 `attachments`，因此依赖 DSH 宿主模型侧接口的 `nai_write_prompt`、`nai_character_edit` 以及面板内「AI 写词 / 反推」按钮会提示宿主模型服务不可用；在 Antigravity 对话中可直接让当前主 Agent 构思提示词并调用 `nai_generate` / `nai_character_save` 等全部工具。
+由于 Antigravity 桌面端暂不向 MCP 插件暴露内置账号的模型推理接口，本适配器内置零依赖的多后端 LLM 桥接层（`antigravity/server/llm-adapter.mjs`），在「设置 → 提示词模型」中同时支持三种官方合规模式：
+
+1. **自定义模型接口（推荐，支持视觉反推）**：直接在面板内配置 **Google Gemini 原生 API**、**OpenAI 兼容接口（OpenAI / DeepSeek / OpenRouter / 中转站）** 或 **本地 Ollama**，支持一键预设、拉取模型列表、连通性测试与图片反推 / DNA 生成（密钥以 `0600` 权限持久化保存在插件数据目录，不进 Git）；也支持通过环境变量 `GEMINI_API_KEY` / `OPENAI_API_KEY` / `DEEPSEEK_API_KEY` 注入。
+2. **官方 Antigravity CLI（`agy`）自动发现**：本机若已安装并登录官方 `agy` CLI，点击「刷新」即自动识别 `agy models`，可直接选用反重力 CLI 账号模型。
+3. **标准 MCP Sampling（`sampling/createMessage`）**：若未来宿主或其它 MCP 客户端在握手时声明 `capabilities.sampling`，适配器将自动启用宿主采样而无需额外配置。

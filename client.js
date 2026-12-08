@@ -4165,6 +4165,34 @@ window.__ModuleLoader__.load({
             sideLlmVisionNo: 'no image input',
             sideLlmVisionUnknown: 'image input unknown',
             sideLlmVisionYes: 'takes images',
+            sideLlmAgDefault: 'Following Antigravity adapter default',
+            sideLlmAgFollow: 'Follow Antigravity adapter default',
+            sideLlmAgRouteHint: 'Supports custom API endpoints, official agy CLI, and MCP Sampling. Reverse prompting and DNA from image need a vision model (marked 👁).',
+            sideLlmAgTitle: 'Antigravity Standalone Model API',
+            sideLlmAgBadgeCustomOn: 'Custom API active',
+            sideLlmAgBadgeCustomOff: 'Custom API not configured',
+            sideLlmAgBadgeAgyOn: 'agy CLI ready',
+            sideLlmAgBadgeAgyOff: 'agy CLI not found',
+            sideLlmAgBadgeSamplingOn: 'MCP Sampling available',
+            sideLlmAgBadgeSamplingOff: 'MCP Sampling unavailable',
+            sideLlmAgProtocol: 'Protocol',
+            sideLlmAgProtoOpenAi: 'OpenAI-compatible (OpenAI / DeepSeek / Relay / Ollama)',
+            sideLlmAgProtoGemini: 'Google Gemini Native API',
+            sideLlmAgBaseUrl: 'Base URL',
+            sideLlmAgApiKey: 'API Key (optional for local Ollama)',
+            sideLlmAgApiKeySaved: 'Key stored (leave blank to keep)',
+            sideLlmAgClearKey: 'Clear key',
+            sideLlmAgModel: 'Default Model ID',
+            sideLlmAgModelPh: 'e.g. gemini-2.5-flash / gpt-4.1-mini / deepseek-chat',
+            sideLlmAgVision: 'Model supports image input (👁 for reverse prompting & DNA from image)',
+            sideLlmAgEnable: 'Enable custom API endpoint',
+            sideLlmAgSave: 'Save API config',
+            sideLlmAgFetch: 'Fetch models',
+            sideLlmAgTest: 'Test connection',
+            sideLlmAgSavedOk: 'Prompt model API saved and active',
+            sideLlmAgFetchedOk: 'Fetched {count} models',
+            sideLlmAgTestOk: 'Connected · {ms} ms · Reply: {reply}',
+            sideLlmAgOllama: 'Local Ollama',
             sideMarket: 'Tag market',
             sideMarketEmpty: 'No tag market imported. Import a categorised tag JSON, then click a tag to insert it at the caret.',
             sideMarketHint: 'A tag goes in at the caret of the prompt field you used last; click it again to take it out.',
@@ -4948,6 +4976,34 @@ window.__ModuleLoader__.load({
             sideLlmVisionNo: '不支持图片',
             sideLlmVisionUnknown: '不确定是否支持图片',
             sideLlmVisionYes: '支持图片',
+            sideLlmAgDefault: '跟随 Antigravity 适配器默认模型',
+            sideLlmAgFollow: '跟随 Antigravity 适配器默认模型',
+            sideLlmAgRouteHint: '支持面板内自定义 API、本机官方 agy CLI 与 MCP Sampling。反推和从图生成 DNA 需要支持图片的模型（标 👁）。',
+            sideLlmAgTitle: 'Antigravity 独立模型接口',
+            sideLlmAgBadgeCustomOn: '自定义 API 已启用',
+            sideLlmAgBadgeCustomOff: '自定义 API 未配置',
+            sideLlmAgBadgeAgyOn: 'agy CLI 已就绪',
+            sideLlmAgBadgeAgyOff: 'agy CLI 未安装',
+            sideLlmAgBadgeSamplingOn: 'MCP Sampling 已开放',
+            sideLlmAgBadgeSamplingOff: 'MCP Sampling 暂未开放',
+            sideLlmAgProtocol: '接口协议',
+            sideLlmAgProtoOpenAi: 'OpenAI 兼容（OpenAI / DeepSeek / 中转站 / Ollama）',
+            sideLlmAgProtoGemini: 'Google Gemini 原生 API',
+            sideLlmAgBaseUrl: '接口地址（Base URL）',
+            sideLlmAgApiKey: 'API Key（本地 Ollama 可留空）',
+            sideLlmAgApiKeySaved: '已保存密钥（留空则保持不变）',
+            sideLlmAgClearKey: '清空 Key',
+            sideLlmAgModel: '默认模型 ID',
+            sideLlmAgModelPh: '例如 gemini-2.5-flash / gpt-4.1-mini / deepseek-chat',
+            sideLlmAgVision: '该模型支持图片输入（👁 用于图片反推与从图生成角色 DNA）',
+            sideLlmAgEnable: '启用自定义 API 接口',
+            sideLlmAgSave: '保存接口配置',
+            sideLlmAgFetch: '拉取模型列表',
+            sideLlmAgTest: '测试连接',
+            sideLlmAgSavedOk: '提示词模型接口已保存并生效',
+            sideLlmAgFetchedOk: '已拉取 {count} 个可用模型',
+            sideLlmAgTestOk: '连接成功 · {ms} ms · 回复：{reply}',
+            sideLlmAgOllama: '本地 Ollama',
             sideMarket: '标签超市',
             sideMarketEmpty: '还没有导入标签超市。导入一份分好类的标签 JSON 后，点标签就能插进提示词里光标所在的位置。',
             sideMarketHint: '点标签会插到最后点过的提示词框的光标处；再点一次把它取出来。',
@@ -5699,6 +5755,17 @@ window.__ModuleLoader__.load({
         const [vibeDrop, setVibeDrop] = React.useState(false)
         const [llmInfo, setLlmInfo] = React.useState(null)
         const [llmModelList, setLlmModelList] = React.useState(null)
+        const [agLlm, setAgLlm] = React.useState(null)
+        const [agLlmForm, setAgLlmForm] = React.useState({
+          enabled: true,
+          protocol: 'openai',
+          baseUrl: 'https://api.openai.com/v1',
+          apiKey: '',
+          defaultModel: '',
+          vision: true
+        })
+        const [agLlmBusy, setAgLlmBusy] = React.useState('')
+        const [agLlmMsg, setAgLlmMsg] = React.useState(null)
         const [presetData, setPresetData] = React.useState(null)
         const [presetTab, setPresetTab] = React.useState('write')
         /** The preset being edited: id + editable copy of its text. */
@@ -7033,6 +7100,25 @@ window.__ModuleLoader__.load({
             setLlmModelList([])
           }
         }, [])
+        const loadAgLlm = React.useCallback(async (refresh = false) => {
+          try {
+            const data = await api(refresh ? '/antigravity/llm?refresh=1' : '/antigravity/llm')
+            if (data && data.standalone === true) {
+              setAgLlm(data)
+              const c = data.custom ?? {}
+              setAgLlmForm((prev) => ({
+                enabled: c.enabled === true || !c.defaultModel ? true : Boolean(c.enabled),
+                protocol: c.protocol === 'gemini' ? 'gemini' : 'openai',
+                baseUrl: String(c.baseUrl || (c.protocol === 'gemini' ? 'https://generativelanguage.googleapis.com' : 'https://api.openai.com/v1')),
+                apiKey: '',
+                defaultModel: String(c.defaultModel ?? ''),
+                vision: c.vision === undefined ? true : Boolean(c.vision)
+              }))
+            }
+          } catch {
+            // Non-Antigravity hosts (DSH) do not mount `/antigravity/llm`; keep hidden.
+          }
+        }, [])
         const loadChars = React.useCallback(async () => {
           try {
             setCharDoc(await api('/characters'))
@@ -7154,6 +7240,7 @@ window.__ModuleLoader__.load({
         React.useEffect(() => {
           if (!side || sideNav !== 'settings') return
           if (llmModelList === null) loadLlmModels()
+          if (agLlm === null) loadAgLlm(false)
           if (presetData === null) loadPresets()
         }, [side, sideNav])
         // A saved model choice changes which model writes prompts; re-read it.
@@ -11644,7 +11731,7 @@ window.__ModuleLoader__.load({
                 llmInfo === null
                   ? t('loading')
                   : llmInfo.available
-                    ? `${llmInfo.source === 'plugin' ? t('sideLlmPinned') : t('sideLlmDefault')}：${llmInfo.provider}/${llmInfo.model} · ${
+                    ? `${llmInfo.source === 'plugin' ? t('sideLlmPinned') : agLlm ? t('sideLlmAgDefault') : t('sideLlmDefault')}：${llmInfo.provider}/${llmInfo.model} · ${
                         llmInfo.vision === true ? t('sideLlmVisionYes') : llmInfo.vision === false ? t('sideLlmVisionNo') : t('sideLlmVisionUnknown')
                       }`
                     : `${t('sideLlmOff')}：${llmInfo.reason ?? ''}`
@@ -11655,7 +11742,7 @@ window.__ModuleLoader__.load({
                 const pending = chosenProvider !== String(status?.llmProvider ?? '') || chosenModel !== String(status?.llmModel ?? '')
                 if (!pending) return null
                 const entry = (llmModelList ?? []).find((p) => p.provider === chosenProvider)?.models.find((m) => m.id === chosenModel)
-                const label = chosenModel === '' ? t('sideLlmFollow') : `${chosenProvider}/${chosenModel}`
+                const label = chosenModel === '' ? (agLlm ? t('sideLlmAgFollow') : t('sideLlmFollow')) : `${chosenProvider}/${chosenModel}`
                 const vision = chosenModel === '' ? '' : entry?.vision ? ` · ${t('sideLlmVisionYes')}` : ` · ${t('sideLlmVisionNo')}`
                 return h('p', { className: 'nai-s-hint', style: { color: 'var(--warn)' } }, `${t('sideLlmPending')}${label}${vision}`)
               })(),
@@ -11673,7 +11760,7 @@ window.__ModuleLoader__.load({
                       setForm((prev) => ({ ...prev, llmProvider: model ? provider : '', llmModel: model ?? '' }))
                     }
                   },
-                  h('option', { value: '' }, t('sideLlmFollow')),
+                  h('option', { value: '' }, agLlm ? t('sideLlmAgFollow') : t('sideLlmFollow')),
                   (llmModelList ?? []).map((provider) =>
                     h(
                       'optgroup',
@@ -11685,8 +11772,285 @@ window.__ModuleLoader__.load({
                     ? h('option', { value: `${form.llmProvider}\u0000${form.llmModel}` }, `${form.llmProvider}/${form.llmModel}`)
                     : null
                 ),
-                h('span', { className: 'nai-s-hint' }, t('sideLlmRouteHint'))
+                h('span', { className: 'nai-s-hint' }, agLlm ? t('sideLlmAgRouteHint') : t('sideLlmRouteHint'))
               ),
+              agLlm
+                ? h(
+                    'div',
+                    {
+                      className: 'nai-s-stack',
+                      style: {
+                        marginTop: '8px',
+                        padding: '10px 12px',
+                        border: '1px solid var(--bd)',
+                        borderRadius: '10px',
+                        background: 'var(--bg2)'
+                      }
+                    },
+                    h(
+                      'div',
+                      { className: 'nai-s-row', style: { justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' } },
+                      h('span', { className: 'nai-s-label', style: { margin: 0 } }, t('sideLlmAgTitle')),
+                      h(
+                        'div',
+                        { className: 'nai-s-row', style: { gap: '4px', flexWrap: 'wrap' } },
+                        h(
+                          'span',
+                          {
+                            className: 'nai-s-tag',
+                            style: { color: agLlm.custom?.ready ? 'var(--ok)' : 'var(--fg2)' }
+                          },
+                          agLlm.custom?.ready ? t('sideLlmAgBadgeCustomOn') : t('sideLlmAgBadgeCustomOff')
+                        ),
+                        h(
+                          'span',
+                          {
+                            className: 'nai-s-tag',
+                            style: { color: agLlm.agyAvailable ? 'var(--ok)' : 'var(--fg2)' }
+                          },
+                          agLlm.agyAvailable ? t('sideLlmAgBadgeAgyOn') : t('sideLlmAgBadgeAgyOff')
+                        ),
+                        h(
+                          'span',
+                          {
+                            className: 'nai-s-tag',
+                            style: { color: agLlm.mcpSamplingAvailable ? 'var(--ok)' : 'var(--fg2)' }
+                          },
+                          agLlm.mcpSamplingAvailable ? t('sideLlmAgBadgeSamplingOn') : t('sideLlmAgBadgeSamplingOff')
+                        )
+                      )
+                    ),
+                    h(
+                      'div',
+                      { className: 'nai-s-row', style: { flexWrap: 'wrap', gap: '6px' } },
+                      [
+                        { label: 'Gemini', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', defaultModel: 'gemini-2.5-flash', vision: true },
+                        { label: 'OpenAI', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4.1-mini', vision: true },
+                        { label: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', defaultModel: 'deepseek-chat', vision: false },
+                        { label: t('sideLlmAgOllama'), protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', defaultModel: 'qwen2.5:7b', vision: false }
+                      ].map((preset) =>
+                        btn(
+                          preset.label,
+                          () => {
+                            setAgLlmForm((prev) => ({
+                              ...prev,
+                              enabled: true,
+                              protocol: preset.protocol,
+                              baseUrl: preset.baseUrl,
+                              defaultModel: preset.defaultModel,
+                              vision: preset.vision
+                            }))
+                            setAgLlmMsg(null)
+                          },
+                          { key: preset.label, kind: 'ghost', size: 's' }
+                        )
+                      )
+                    ),
+                    h(
+                      'label',
+                      { className: 'nai-s-field' },
+                      h('span', { className: 'nai-s-label' }, t('sideLlmAgProtocol')),
+                      h(
+                        'select',
+                        {
+                          className: 'nai-s-in',
+                          value: agLlmForm.protocol,
+                          onChange: (event) => {
+                            const nextProto = event.target.value === 'gemini' ? 'gemini' : 'openai'
+                            setAgLlmForm((prev) => ({
+                              ...prev,
+                              protocol: nextProto,
+                              baseUrl:
+                                nextProto === 'gemini' && prev.baseUrl.includes('openai.com')
+                                  ? 'https://generativelanguage.googleapis.com'
+                                  : nextProto === 'openai' && prev.baseUrl.includes('generativelanguage.googleapis.com')
+                                    ? 'https://api.openai.com/v1'
+                                    : prev.baseUrl
+                            }))
+                          }
+                        },
+                        h('option', { value: 'openai' }, t('sideLlmAgProtoOpenAi')),
+                        h('option', { value: 'gemini' }, t('sideLlmAgProtoGemini'))
+                      )
+                    ),
+                    h(
+                      'label',
+                      { className: 'nai-s-field' },
+                      h('span', { className: 'nai-s-label' }, t('sideLlmAgBaseUrl')),
+                      h('input', {
+                        className: 'nai-s-in nai-s-mono',
+                        value: agLlmForm.baseUrl,
+                        placeholder: agLlmForm.protocol === 'gemini' ? 'https://generativelanguage.googleapis.com' : 'https://api.openai.com/v1',
+                        onChange: (event) => setAgLlmForm((prev) => ({ ...prev, baseUrl: event.target.value }))
+                      })
+                    ),
+                    h(
+                      'label',
+                      { className: 'nai-s-field' },
+                      h(
+                        'span',
+                        { className: 'nai-s-label' },
+                        t('sideLlmAgApiKey'),
+                        agLlm.custom?.hasApiKey ? ` · ${agLlm.custom.apiKeyMasked}` : ''
+                      ),
+                      h(
+                        'div',
+                        { className: 'nai-s-row', style: { gap: '6px' } },
+                        h('input', {
+                          className: 'nai-s-in nai-s-mono',
+                          type: 'password',
+                          style: { flex: 1 },
+                          value: agLlmForm.apiKey,
+                          placeholder: agLlm.custom?.hasApiKey ? t('sideLlmAgApiKeySaved') : 'sk-... / AIza...',
+                          onChange: (event) => setAgLlmForm((prev) => ({ ...prev, apiKey: event.target.value }))
+                        }),
+                        agLlm.custom?.hasApiKey
+                          ? btn(
+                              t('sideLlmAgClearKey'),
+                              async () => {
+                                setAgLlmBusy('save')
+                                setAgLlmMsg(null)
+                                try {
+                                  await api('/antigravity/llm', { method: 'POST', body: JSON.stringify({ clearApiKey: true }) })
+                                  await Promise.all([loadAgLlm(false), loadLlm(), loadLlmModels()])
+                                } catch (err) {
+                                  setAgLlmMsg({ tone: 'bad', text: routeError(err) })
+                                } finally {
+                                  setAgLlmBusy('')
+                                }
+                              },
+                              { kind: 'ghost', size: 's', disabled: agLlmBusy !== '' }
+                            )
+                          : null
+                      )
+                    ),
+                    h(
+                      'label',
+                      { className: 'nai-s-field' },
+                      h('span', { className: 'nai-s-label' }, t('sideLlmAgModel')),
+                      h('input', {
+                        className: 'nai-s-in nai-s-mono',
+                        list: 'nai-ag-llm-models',
+                        value: agLlmForm.defaultModel,
+                        placeholder: t('sideLlmAgModelPh'),
+                        onChange: (event) => setAgLlmForm((prev) => ({ ...prev, defaultModel: event.target.value }))
+                      }),
+                      h(
+                        'datalist',
+                        { id: 'nai-ag-llm-models' },
+                        (agLlm.custom?.cachedModels ?? []).map((m) => h('option', { key: m.id, value: m.id }))
+                      )
+                    ),
+                    h(
+                      'label',
+                      { className: 'nai-s-row', style: { gap: '6px', cursor: 'pointer' } },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: agLlmForm.vision === true,
+                        onChange: (event) => setAgLlmForm((prev) => ({ ...prev, vision: event.target.checked }))
+                      }),
+                      h('span', { className: 'nai-s-hint', style: { margin: 0 } }, t('sideLlmAgVision'))
+                    ),
+                    h(
+                      'label',
+                      { className: 'nai-s-row', style: { gap: '6px', cursor: 'pointer' } },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: agLlmForm.enabled === true,
+                        onChange: (event) => setAgLlmForm((prev) => ({ ...prev, enabled: event.target.checked }))
+                      }),
+                      h('span', { className: 'nai-s-hint', style: { margin: 0 } }, t('sideLlmAgEnable'))
+                    ),
+                    h(
+                      'div',
+                      { className: 'nai-s-row', style: { gap: '6px', flexWrap: 'wrap' } },
+                      btn(
+                        agLlmBusy === 'save' ? t('saving') : t('sideLlmAgSave'),
+                        async () => {
+                          setAgLlmBusy('save')
+                          setAgLlmMsg(null)
+                          try {
+                            await api('/antigravity/llm', {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                enabled: agLlmForm.enabled,
+                                protocol: agLlmForm.protocol,
+                                baseUrl: agLlmForm.baseUrl.trim(),
+                                ...(agLlmForm.apiKey.trim() ? { apiKey: agLlmForm.apiKey.trim() } : {}),
+                                defaultModel: agLlmForm.defaultModel.trim(),
+                                vision: agLlmForm.vision
+                              })
+                            })
+                            await Promise.all([loadAgLlm(false), loadLlm(), loadLlmModels()])
+                            setAgLlmMsg({ tone: 'ok', text: t('sideLlmAgSavedOk') })
+                          } catch (err) {
+                            setAgLlmMsg({ tone: 'bad', text: routeError(err) })
+                          } finally {
+                            setAgLlmBusy('')
+                          }
+                        },
+                        { kind: 'primary', size: 's', disabled: agLlmBusy !== '' }
+                      ),
+                      btn(
+                        agLlmBusy === 'fetch' ? '…' : t('sideLlmAgFetch'),
+                        async () => {
+                          setAgLlmBusy('fetch')
+                          setAgLlmMsg(null)
+                          try {
+                            const res = await api('/antigravity/llm/fetch-models', {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                protocol: agLlmForm.protocol,
+                                baseUrl: agLlmForm.baseUrl.trim(),
+                                ...(agLlmForm.apiKey.trim() ? { apiKey: agLlmForm.apiKey.trim() } : {})
+                              })
+                            })
+                            if (!agLlmForm.defaultModel.trim() && Array.isArray(res?.models) && res.models.length > 0) {
+                              setAgLlmForm((prev) => ({ ...prev, defaultModel: res.models[0].id }))
+                            }
+                            await Promise.all([loadAgLlm(false), loadLlmModels()])
+                            setAgLlmMsg({ tone: 'ok', text: t('sideLlmAgFetchedOk', { count: res?.count ?? 0 }) })
+                          } catch (err) {
+                            setAgLlmMsg({ tone: 'bad', text: routeError(err) })
+                          } finally {
+                            setAgLlmBusy('')
+                          }
+                        },
+                        { kind: 'ghost', size: 's', disabled: agLlmBusy !== '' }
+                      ),
+                      btn(
+                        agLlmBusy === 'test' ? '…' : t('sideLlmAgTest'),
+                        async () => {
+                          setAgLlmBusy('test')
+                          setAgLlmMsg(null)
+                          try {
+                            const res = await api('/antigravity/llm/test', {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                protocol: agLlmForm.protocol,
+                                baseUrl: agLlmForm.baseUrl.trim(),
+                                ...(agLlmForm.apiKey.trim() ? { apiKey: agLlmForm.apiKey.trim() } : {}),
+                                defaultModel: agLlmForm.defaultModel.trim()
+                              })
+                            })
+                            setAgLlmMsg({
+                              tone: 'ok',
+                              text: t('sideLlmAgTestOk', { ms: res?.latencyMs ?? 0, reply: res?.reply || 'OK' })
+                            })
+                          } catch (err) {
+                            setAgLlmMsg({ tone: 'bad', text: routeError(err) })
+                          } finally {
+                            setAgLlmBusy('')
+                          }
+                        },
+                        { kind: 'ghost', size: 's', disabled: agLlmBusy !== '' }
+                      )
+                    ),
+                    agLlmMsg
+                      ? h('div', { className: 'nai-s-flash', 'data-tone': agLlmMsg.tone, style: { margin: 0 } }, agLlmMsg.text)
+                      : null
+                  )
+                : null,
               h(
                 'div',
                 { className: 'nai-s-grid' },
@@ -11696,6 +12060,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'nai-s-row' }, btn(t('refresh'), () => {
                 loadLlm()
                 loadLlmModels()
+                if (agLlm) loadAgLlm(true)
               }, { kind: 'ghost', size: 's' }))
             ),
             panelCard(

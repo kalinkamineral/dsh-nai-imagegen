@@ -3001,6 +3001,176 @@ await check('Antigravity MCP server & Studio bundle enforce per-session loopback
   }
 })
 
+await check('Antigravity LLM adapter supports custom OpenAI/Gemini endpoints (with masked keys) and MCP Sampling', async () => {
+  const { spawn } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+  const agHome = await mkdtemp(join(tmpdir(), 'nai-ag-llm-'))
+
+  // Local stub server speaking both OpenAI-compatible and Gemini v1beta endpoints
+  const stubServer = createServer(async (req, res) => {
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const bodyText = Buffer.concat(chunks).toString('utf8')
+    const url = req.url || '/'
+    res.setHeader('Content-Type', 'application/json')
+    if (req.method === 'GET' && url === '/v1/models') {
+      assert.equal(req.headers.authorization, 'Bearer sk-test-secret-7890')
+      res.end(JSON.stringify({ data: [{ id: 'gpt-4o-mini' }, { id: 'deepseek-chat' }] }))
+      return
+    }
+    if (req.method === 'POST' && url === '/v1/chat/completions') {
+      assert.equal(req.headers.authorization, 'Bearer sk-test-secret-7890')
+      const body = JSON.parse(bodyText)
+      assert.equal(body.model, 'gpt-4o-mini')
+      res.end(JSON.stringify({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 } }))
+      return
+    }
+    if (req.method === 'GET' && url.startsWith('/v1beta/models')) {
+      assert.equal(req.headers['x-goog-api-key'], 'AIza-stub-key-9999')
+      res.end(JSON.stringify({ models: [{ name: 'models/gemini-2.5-flash', displayName: 'Gemini 2.5 Flash', supportedGenerationMethods: ['generateContent'] }] }))
+      return
+    }
+    if (req.method === 'POST' && url.includes('/v1beta/models/gemini-2.5-flash:generateContent')) {
+      assert.equal(req.headers['x-goog-api-key'], 'AIza-stub-key-9999')
+      res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1, totalTokenCount: 5 } }))
+      return
+    }
+    res.statusCode = 404
+    res.end(JSON.stringify({ error: 'unexpected stub route: ' + url }))
+  })
+  await new Promise((r) => stubServer.listen(0, '127.0.0.1', r))
+  const stubPort = stubServer.address().port
+  const stubOrigin = `http://127.0.0.1:${stubPort}`
+
+  const cleanEnv = { ...process.env, NAI_PLUGIN_DATA_HOME: agHome }
+  delete cleanEnv.GEMINI_API_KEY
+  delete cleanEnv.OPENAI_API_KEY
+  delete cleanEnv.DEEPSEEK_API_KEY
+  const child = spawn(process.execPath, [join(repoRoot, 'antigravity', 'server', 'mcp-server.mjs')], {
+    env: cleanEnv,
+    stdio: ['pipe', 'pipe', 'pipe']
+  })
+
+  try {
+    const pending = new Map()
+    let stdoutBuf = ''
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => {
+      stdoutBuf += chunk
+      let nl
+      while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
+        const line = stdoutBuf.slice(0, nl).trim()
+        stdoutBuf = stdoutBuf.slice(nl + 1)
+        if (!line) continue
+        const msg = JSON.parse(line)
+        if (msg.id !== undefined && pending.has(msg.id)) {
+          const { resolve, reject } = pending.get(msg.id)
+          pending.delete(msg.id)
+          if (msg.error) reject(new Error(msg.error.message))
+          else resolve(msg.result)
+        }
+      }
+    })
+    let seq = 0
+    const rpc = (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        const id = ++seq
+        const timer = setTimeout(() => reject(new Error(`MCP timeout: ${method}`)), 8000)
+        pending.set(id, { resolve: (v) => { clearTimeout(timer); resolve(v) }, reject: (e) => { clearTimeout(timer); reject(e) } })
+        child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+      })
+
+    // Advertise sampling capability to verify MCP Sampling auto-discovery as well
+    await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: { sampling: {} } })
+    const readRes = await rpc('resources/read', { uri: 'ui://nai-imagegen/studio.html' })
+    const html = readRes.contents[0].text
+    const origin = html.match(/window\.__NAI_API_ORIGIN__\s*=\s*"([^"]+)"/)[1]
+    const token = html.match(/window\.__NAI_SESSION_TOKEN__\s*=\s*"([0-9a-f]{48})"/)[1]
+    const headers = { 'Content-Type': 'application/json', 'X-Nai-Session': token }
+
+    // 1. MCP Sampling is automatically active when host advertises capabilities.sampling
+    const samplingStatus = await (await fetch(`${origin}/nai-imagegen/api/llm/status`, { headers })).json()
+    assert.equal(samplingStatus.available, true)
+    assert.equal(samplingStatus.provider, 'mcp-sampling')
+    assert.equal(samplingStatus.hostLabel, 'Antigravity')
+
+    // 2. Configure OpenAI-compatible custom endpoint, verify key masking, fetch models, and test connection
+    const saveOpenAi = await (
+      await fetch(`${origin}/nai-imagegen/api/antigravity/llm`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          enabled: true,
+          protocol: 'openai',
+          baseUrl: `${stubOrigin}/v1`,
+          apiKey: 'sk-test-secret-7890',
+          defaultModel: 'gpt-4o-mini',
+          vision: true
+        })
+      })
+    ).json()
+    assert.equal(saveOpenAi.standalone, true)
+    assert.equal(saveOpenAi.custom.ready, true)
+    assert.equal(saveOpenAi.custom.hasApiKey, true)
+    assert.equal(saveOpenAi.custom.apiKeyMasked, 'sk-t•••7890')
+    assert.equal('apiKey' in saveOpenAi.custom, false, 'raw API key must never be returned')
+
+    const fetchedOpenAi = await (
+      await fetch(`${origin}/nai-imagegen/api/antigravity/llm/fetch-models`, { method: 'POST', headers, body: '{}' })
+    ).json()
+    assert.equal(fetchedOpenAi.ok, true)
+    assert.equal(fetchedOpenAi.count, 2)
+
+    const testedOpenAi = await (
+      await fetch(`${origin}/nai-imagegen/api/antigravity/llm/test`, { method: 'POST', headers, body: '{}' })
+    ).json()
+    assert.equal(testedOpenAi.ok, true)
+    assert.equal(testedOpenAi.reply, 'OK')
+
+    const customStatus = await (await fetch(`${origin}/nai-imagegen/api/llm/status`, { headers })).json()
+    assert.equal(customStatus.available, true)
+    assert.equal(customStatus.provider, 'custom')
+    assert.equal(customStatus.model, 'gpt-4o-mini')
+    assert.equal(customStatus.vision, true)
+    assert.equal(customStatus.attachments, true)
+
+    // 3. Switch to Gemini native protocol and verify fetch-models + test connection
+    await fetch(`${origin}/nai-imagegen/api/antigravity/llm`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        enabled: true,
+        protocol: 'gemini',
+        baseUrl: stubOrigin,
+        apiKey: 'AIza-stub-key-9999',
+        defaultModel: 'gemini-2.5-flash',
+        vision: true
+      })
+    })
+    const fetchedGemini = await (
+      await fetch(`${origin}/nai-imagegen/api/antigravity/llm/fetch-models`, { method: 'POST', headers, body: '{}' })
+    ).json()
+    assert.equal(fetchedGemini.ok, true)
+    assert.equal(fetchedGemini.models[0].id, 'gemini-2.5-flash')
+    assert.equal(fetchedGemini.models[0].vision, true)
+
+    const testedGemini = await (
+      await fetch(`${origin}/nai-imagegen/api/antigravity/llm/test`, { method: 'POST', headers, body: '{}' })
+    ).json()
+    assert.equal(testedGemini.ok, true)
+    assert.equal(testedGemini.reply, 'OK')
+  } finally {
+    child.stdin.end()
+    await new Promise((resolve) => {
+      const t = setTimeout(() => { child.kill(); resolve() }, 1500)
+      child.once('exit', () => { clearTimeout(t); resolve() })
+    })
+    await new Promise((r) => stubServer.close(r))
+    await rm(agHome, { recursive: true, force: true })
+  }
+})
+
 // --------------------------------------------------------------------- report --
 if (failures.length > 0) {
   console.error(`\n${passed} passed, ${failures.length} failed`)

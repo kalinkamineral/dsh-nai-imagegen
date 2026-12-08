@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-08 · 1.1.0
+
+### Added
+
+- **Antigravity 独立多后端「提示词模型」引擎（零外部依赖、零侵入 DSH）**：新增 `antigravity/server/llm-adapter.mjs`，为 Antigravity 环境完整补齐 `ctx.get('llm')` / `agentDefaultModel` / `attachments` 服务，使 **AI 写提示词、图片反推、从图生成角色 DNA 与提示词改写角色** 在 Antigravity NovelAI Studio 中全面可用：
+  - **面板内自定义 API 接口**：支持 **Google Gemini 原生 API**、**OpenAI 兼容接口（OpenAI / DeepSeek / OpenRouter / 中转站）** 与 **本地 Ollama**（本地自动绕过代理，远程自动继承插件代理设置），内置一键预设、实时拉取模型列表、连通性测试、脱敏密钥持久化（`0600`）与完整多模态图片输入（👁）。亦自动识别环境变量 `GEMINI_API_KEY` / `OPENAI_API_KEY` / `DEEPSEEK_API_KEY`。
+  - **官方 Antigravity CLI（`agy`）自动检测与桥接**：自动探测本机 `agy` CLI 与可用模型列表，点击「刷新」即可直接在模型下拉框中选用。
+  - **标准 MCP Sampling（`sampling/createMessage`）自动适配**：MCP 服务端支持双向 JSON-RPC，当宿主在 `initialize` 声明 `capabilities.sampling` 时自动启用。
+  - **DSH 宿主零变化**：独立配置卡片仅在检测到 `/antigravity/llm` 路由时渲染，DSH 桌面端与 DSH Go 界面与行为 100% 保持原样。
+
 ## 2026-12-08 · 1.0.10
 
 ### Fixed

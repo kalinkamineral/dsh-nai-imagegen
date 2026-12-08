@@ -1,7 +1,7 @@
 {
   "name": "nai-imagegen",
   "displayName": "NovelAI ImageGen",
-  "version": "1.0.10",
+  "version": "1.1.0",
   "description": "NovelAI 出图插件与工作室面板：提供 18 个 nai_* 出图/图生图/局部重绘/画师串/角色库工具及独立侧栏工作室界面。",
   "logo": "antigravity/assets/logo.svg",
   "repository": "https://github.com/kalinkamineral/dsh-nai-imagegen",
