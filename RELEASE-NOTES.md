@@ -1,26 +1,29 @@
-## dsh-nai-imagegen v1.0.9
+## dsh-nai-imagegen v1.0.10
 
-紧急修复版：**彻底解决通过 ZIP 分享包安装的客户端（含 Android DSH Go）在一键更新时因 `zip archive has too many entries (107 > 64)` 失败的问题**。
+协议修正与 Antigravity Studio 面板修复版：**对齐 NovelAI Diffusion V5 精准参考官方接口字段（合并 PR #2）**，并**彻底修复 Antigravity 中打开 NovelAI Studio 面板时显示 `Forbidden: invalid or missing session token` 的问题**。
 
-### 关键修复
+### 修复与改进
 
-- **分离出图 ZIP 与更新包 ZIP 的条目数上限**：
-  - `lib/nai.js` 中的 `unzip(buf, options)` 新增可选 `maxEntries` / `maxMemberBytes` / `maxTotalBytes` 参数；NovelAI 出图返回包的默认上限仍严格保持 `64` 条目（防解压炸弹能力不变）。
-  - `lib/updater.js` 中的 `extractReleaseZip()` 解压 GitHub Release 发布包时单独传入 `maxEntries: 4096`（保留单文件 64 MiB、总解压量 128 MiB 防护），彻底杜绝后续版本文件数增加导致更新器自锁。
+- **对齐 NovelAI Diffusion V5 精准参考官方协议（PR #2，感谢 `@ITSUKI0712`）**：
+  - 服装参考（Outfit Reference，兼容 `outfit` / `costume`）统一发送官方 `base_caption: "costume"`。
+  - 角色参考开启「保持原服装（Prefer same outfit）」发送 `"character_mainoutfit"`，关闭时为 `"character"`。
+  - 角色+画风参考关闭「保持原服装」发送 `"character&style_anyoutfit"`，开启时为 `"character&style"`。
+  - V5 模式下将 `director_reference_secondary_strength_values` 固定为 `0`（对齐 V5 隐藏 Fidelity 滑块行为），显著减少参考图原画风与固定站姿对画师串和动态构图的干扰。
+- **修复 Antigravity 面板 `Forbidden: invalid or missing session token`**：
+  - 修复 `antigravity/server/mcp-server.mjs` 替换占位符时误把 `studio-entry.mjs` 中的占位符校验一起替换导致会话令牌被清空的缺陷，改为精准单次替换并重新预构建 `antigravity/dist/studio-app.html`。
 
-> **旧版 ZIP 客户端升级说明**：如果你当前仍停留在 `v1.0.0–v1.0.8` 且通过 ZIP 方式安装，因旧进程内存里仍带 `64` 条目硬上限，建议直接从本 Release 下载 `dsh-nai-imagegen-friend-v1.0.9.zip` 覆盖一次插件代码（保留个人配置与图库）并重启 DSH；升级到 `v1.0.9` 后即可恢复一键在线更新。Git 克隆安装方式不受此限制，直接一键更新或 `git pull --ff-only` 即可。
+### 安装与升级
 
-### 包含的近期重点功能（v1.0.8）
-
-- **Google Antigravity 原生插件与 MCP App 独立工作室面板**：根目录保持零外部依赖、内置预构建 `antigravity/dist/studio-app.html`、单进程 256-bit `SESSION_TOKEN` 本地回环鉴权、`${PLUGIN_DATA}` 持久化与明暗主题同步。
+- **DSH 桌面端 / DSH Go**：`v1.0.9` 及以上版本可直接在「关于」页一键更新；Git 安装可执行 `git pull --ff-only`。
+- **Google Antigravity**：在插件目录执行 `git pull --ff-only`（或在自定义插件管理页重新加载 `nai-imagegen_nai` MCP 服务），打开 **NovelAI Studio** 即可正常加载。
 
 ### 分享版（附件）
 
-- `dsh-nai-imagegen-friend-v1.0.9.zip`：包含插件本体、Antigravity 预构建面板与安装说明，不含任何个人 token、画师串或作品预览。
+- `dsh-nai-imagegen-friend-v1.0.10.zip`：包含插件本体、Antigravity 预构建面板与安装说明，不含任何个人 token、画师串或作品预览。
 - `SHA256SUMS.txt`：发布包 SHA-256 校验文件，供自动更新器与手工核验使用。
 
 ### 验证
 
-- **114 项离线测试**（`npm run verify`，新增 `unzip` 默认 64 上限与 `extractReleaseZip` 120 条目发布包解压回归测试）与 `npm run check:client` 全过。
+- **114 项离线测试**（`npm run verify`，含 V5 精准参考协议校验与 Antigravity Studio 真实脚本 VM 会话鉴权回归测试）与 `npm run check:client` 全过。
 - 零外部运行时依赖，Node.js 22+
 - 许可证：MIT

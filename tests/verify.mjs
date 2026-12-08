@@ -2930,6 +2930,42 @@ await check('Antigravity MCP server & Studio bundle enforce per-session loopback
     const origin = originMatch[1]
     const sessionToken = tokenMatch[1]
     assert.deepEqual(content._meta?.ui?.csp?.connectDomains, [origin])
+    // Ensure the session token is injected ONLY in the assignment and never clobbers a guard comparison.
+    assert.equal(content.text.split(sessionToken).length - 1, 1, 'session token must appear exactly once in rendered HTML')
+
+    // Execute the real inline bootstrap + entry bundle in a lightweight VM window and verify
+    // relative `window.fetch('/nai-imagegen/api/status')` transparently authenticates with `X-Nai-Session`.
+    const scripts = [...content.text.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+    assert.ok(scripts.length >= 2, 'studio-app.html must contain bootstrap and entry scripts')
+    const vmMod = await import('node:vm')
+    const fakeDoc = {
+      documentElement: { dataset: {}, style: { setProperty() {} } },
+      body: { toggleAttribute() {} },
+      getElementById: () => null
+    }
+    const fakeWin = {
+      fetch,
+      Headers,
+      Request,
+      URL,
+      console,
+      document: fakeDoc,
+      navigator: { language: 'zh-CN' },
+      innerWidth: 1024,
+      addEventListener() {},
+      removeEventListener() {},
+      matchMedia: () => ({ matches: false }),
+      setTimeout,
+      clearTimeout
+    }
+    fakeWin.window = fakeWin
+    fakeWin.parent = fakeWin
+    fakeWin.globalThis = fakeWin
+    const vmCtx = vmMod.createContext(fakeWin)
+    vmMod.runInContext(scripts[0], vmCtx)
+    vmMod.runInContext(scripts[1], vmCtx)
+    const vmStatusRes = await fakeWin.fetch('/nai-imagegen/api/status')
+    assert.equal(vmStatusRes.status, 200, 'studio-entry patched window.fetch must authenticate with X-Nai-Session')
 
     // Unauthenticated probes from arbitrary websites MUST be rejected with 403
     const unauthApi = await fetch(`${origin}/nai-imagegen/api/status`)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-08 · 1.0.10
+
+### Fixed
+
+- **对齐 NovelAI Diffusion V5 精准参考（Precise Reference）官方协议（合并 PR #2）**：`lib/nai.js` 将 V5 服装参考（兼容 `outfit`/`costume`）统一映射为官方 `base_caption: "costume"`，角色参考开启「保持原服装」映射为 `"character_mainoutfit"`，角色+画风参考关闭「保持原服装」映射为 `"character&style_anyoutfit"`，并将 V5 模式下的 `director_reference_secondary_strength_values` 固定为 `0`（同时 `lib/precise-refs.js` 同步兼容 `costume` 类型），避免参考图原画风与站姿过度锁死成图。
+- **修复 Antigravity 侧栏 NovelAI Studio 打开报 `Forbidden: invalid or missing session token`**：修复 `antigravity/server/mcp-server.mjs` 使用全局 `replaceAll` 时误把 `studio-entry.mjs` 内的占位符判断也替换为当前令牌、导致 `token !== token` 恒为 `false` 而清空会话令牌的缺陷；改为精准单次赋值替换与前缀正则校验，并新增 VM 真脚本端到端测试验证。
+
 ## 2026-12-05 · 1.0.9
 
 ### Fixed

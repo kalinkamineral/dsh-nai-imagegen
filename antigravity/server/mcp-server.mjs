@@ -100,8 +100,14 @@ async function buildStudioHtml(origin) {
   try {
     const template = await readFile(STUDIO_BUNDLE_PATH, 'utf8')
     return template
-      .replaceAll('__NAI_INJECTED_ORIGIN__', origin)
-      .replaceAll('__NAI_INJECTED_TOKEN__', SESSION_TOKEN)
+      .replace(
+        'window.__NAI_API_ORIGIN__ = "__NAI_INJECTED_ORIGIN__";',
+        `window.__NAI_API_ORIGIN__ = ${JSON.stringify(origin)};`
+      )
+      .replace(
+        'window.__NAI_SESSION_TOKEN__ = "__NAI_INJECTED_TOKEN__";',
+        `window.__NAI_SESSION_TOKEN__ = ${JSON.stringify(SESSION_TOKEN)};`
+      )
       .replace('<!--__NAI_BASE_TAG__-->', `<base href="${origin}/">`)
   } catch (err) {
     return `<!doctype html><html><head><meta charset="utf-8"><title>NovelAI Studio</title></head><body style="font-family:system-ui,sans-serif;padding:24px;"><h2>NovelAI Studio bundle not built</h2><p>Run <code>npm install &amp;&amp; npm run build:studio</code> inside <code>antigravity/</code>.</p><p>${String(err?.message ?? err)}</p></body></html>`

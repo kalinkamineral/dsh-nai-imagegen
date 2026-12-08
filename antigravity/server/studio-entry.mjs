@@ -6,11 +6,10 @@ import {
   applyHostStyleVariables
 } from '@modelcontextprotocol/ext-apps'
 
-const API_ORIGIN = window.__NAI_API_ORIGIN__ || ''
-const SESSION_TOKEN =
-  window.__NAI_SESSION_TOKEN__ && window.__NAI_SESSION_TOKEN__ !== '__NAI_INJECTED_TOKEN__'
-    ? window.__NAI_SESSION_TOKEN__
-    : ''
+const rawOrigin = typeof window.__NAI_API_ORIGIN__ === 'string' ? window.__NAI_API_ORIGIN__ : ''
+const API_ORIGIN = rawOrigin && !/^__NAI_/.test(rawOrigin) ? rawOrigin : ''
+const rawToken = typeof window.__NAI_SESSION_TOKEN__ === 'string' ? window.__NAI_SESSION_TOKEN__ : ''
+const SESSION_TOKEN = rawToken && !/^__NAI_/.test(rawToken) ? rawToken : ''
 const APP_VERSION = window.__NAI_VERSION__ || '1.0.0'
 
 function isNaiApiUrl(url) {
