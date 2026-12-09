@@ -106,7 +106,7 @@ function GalleryPickerModal({ open, shots, selectedName, total, moreLoading, onP
                   'data-selected': file.name === selectedName ? '1' : undefined,
                   onClick: () => onPick(file.name)
                 },
-                h('img', { src: `${API}/file?name=${encodeURIComponent(file.name)}`, alt: file.name, loading: 'lazy' }),
+                h('img', { src: `${API}/file?name=${encodeURIComponent(file.name)}&preview=1`, alt: file.name, loading: 'lazy' }),
                 h('div', { className: 'nai-s-modal-card-name nai-s-mono' }, file.name)
               )
             )

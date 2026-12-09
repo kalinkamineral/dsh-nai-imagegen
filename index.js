@@ -60,6 +60,7 @@ import {
 import { editCharacter, mergeEditDraft } from './lib/character-edit.js'
 import { STUDIO_SIZES, estimateView, formatBytes, generateView, listItems, nativePanelView, probeView, stripText, toolCard } from './lib/dsh-go.js'
 import { fullIndex, fullRef, thumbRef } from './lib/thumbs.js'
+import { ensureJpegPreview, removePreviewFor } from './lib/jpeg-preview.js'
 import {
   characterCoverFile,
   deleteCharacter,
@@ -234,6 +235,39 @@ const RENDER_NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(?:-\d+)?\.png$/
  * @param names - PNG file names (each validated: a plain name, inside the directory).
  * @returns `{ deleted: [names], missing: [names] }`.
  */
+/** Format a rendered file entry for tool output, showing both lossless PNG and compressed JPG preview when available. */
+function formatRenderFileLine(file, index) {
+  const bits = [`原图 ${file.bytes} 字节`]
+  if (file.previewFile && file.previewBytes) {
+    const savedPct = file.bytes > 0 ? Math.max(0, Math.round((1 - file.previewBytes / file.bytes) * 100)) : 0
+    bits.push(`预览 JPG ${file.previewBytes} 字节${savedPct > 0 ? `（↓${savedPct}%）` : ''}`)
+  }
+  if (file.seed !== null && file.seed !== undefined) bits.push(`seed ${file.seed}`)
+  if (file.model) bits.push(file.model)
+  if (file.steps !== null && file.steps !== undefined) bits.push(`${file.steps} 步`)
+  const rows = [`${index + 1}. 原图 PNG: ${file.file}`]
+  if (file.previewFile) rows.push(`   预览 JPG: ${file.previewFile}`)
+  rows.push(`   ${bits.join(' · ')}`)
+  return rows.join('\n')
+}
+
+/** Build the inline Markdown block, preferring compressed JPG previews to avoid chat/memory bloat. */
+function formatInlineDisplayBlock(files) {
+  const hasPreview = files.some((f) => Boolean(f.previewFile))
+  const label = hasPreview
+    ? '在回复里内联显示（已自动压缩为轻量 JPG 预览以加快渲染并大幅降低内存占用；如需视觉检查请优先读取预览 JPG，无损原图 PNG 已保留在上方路径）：'
+    : '在回复里内联显示：'
+  return [label, files.map((file) => `![生成图片](${file.previewFile || file.file})`).join('\n')].join('\n')
+}
+
+function previewOptionsOf(config) {
+  return {
+    enabled: config?.inlinePreviewJpg !== false,
+    quality: config?.inlinePreviewQuality,
+    maxEdge: config?.inlinePreviewMaxEdge
+  }
+}
+
 async function deleteRenders(directory, names) {
   const deleted = []
   const missing = []
@@ -243,6 +277,7 @@ async function deleteRenders(directory, names) {
     if (!/\.png$/i.test(name)) throw Object.assign(new Error(`只能删除图库里的 PNG：${name}`), { status: 400 })
     try {
       await rm(file)
+      await removePreviewFor(directory, name)
       deleted.push(name)
       stamps.add(batchStampOf(name))
     } catch (error) {
@@ -596,6 +631,7 @@ async function runDirectorTool(options) {
   const written = await persist({
     outputDir,
     images: [image],
+    preview: previewOptionsOf(config),
     request: {
       action: 'director',
       tool: type,
@@ -1066,6 +1102,9 @@ async function statusPayload() {
     }),
     maxImagesPerCall: config.maxImagesPerCall,
     keepImages: config.keepImages,
+    inlinePreviewJpg: config.inlinePreviewJpg !== false,
+    inlinePreviewQuality: config.inlinePreviewQuality,
+    inlinePreviewMaxEdge: config.inlinePreviewMaxEdge,
     // Sampling defaults the workbench's params form starts from.
     cfgRescale: config.cfgRescale,
     noiseSchedule: config.noiseSchedule,
@@ -1934,7 +1973,7 @@ async function renderNow(options) {
           }
         })
   }
-  const files = await persist({ outputDir, images, request })
+  const files = await persist({ outputDir, images, request, preview: previewOptionsOf(config) })
   // Keep full-size copies inside the package for the newest renders: the app's
   // full-screen viewer saves whatever bytes it was given, and that save is the one
   // route into the phone's album (MediaStore is unreachable from this process).
@@ -2112,7 +2151,7 @@ async function replayNow(options) {
     },
     replay: { from: String(options.replayFrom ?? ''), params: exact }
   }
-  const files = await persist({ outputDir, images, request })
+  const files = await persist({ outputDir, images, request, preview: previewOptionsOf(config) })
   for (const file of files) await fullRef(file.file, file.name).catch(() => null)
   await enforceKeepImages(config, outputDir)
   return {
@@ -2705,7 +2744,7 @@ export function apply(ctx) {
     defineTool({
       name: 'nai_generate',
       description:
-        'Render an image with NovelAI. The PNG is written to the configured output directory and every written path is returned, so you can embed it in your reply as Markdown (`![描述](绝对路径)`) and it appears inline in the conversation. ' +
+        'Render an image with NovelAI. The lossless PNG is written to the configured output directory and a lightweight compressed JPEG preview is generated alongside it. Always embed (and visually inspect, if needed) the returned JPEG preview path in Markdown (`![描述](预览JPG路径)`) to keep rendering fast and conversation memory low, while keeping the lossless PNG path available for saving or `nai_read_image`. ' +
         'The prompt is either Danbooru-style tags — weights use `N::tag::` — a whole `<image>` block in the 「文生图」 format, or a whole `nai5-comic` page (one JSON object per comic page), each accepted verbatim. ' +
         'For an `<image>` block the `<image_think>` reasoning is dropped and the `Scene:`/`CharN:`/`UC:` fields are split. For a `nai5-comic` page the panels become the scene, each character appearance gets its own caption and negative, and `center` becomes a real position. ' +
         '`n_samples` renders several variants of one prompt, dispatched in parallel across the configured API keys.',
@@ -2792,13 +2831,7 @@ export function apply(ctx) {
           ...(vibeList(args).length === 0 ? {} : { vibes: vibeList(args) }),
           signal: exec.signal
         })
-        const lines = files.map((file, index) => {
-          const bits = [`${file.bytes} 字节`]
-          if (file.seed !== null) bits.push(`seed ${file.seed}`)
-          if (file.model) bits.push(file.model)
-          if (file.steps !== null) bits.push(`${file.steps} 步`)
-          return `${index + 1}. ${file.file}\n   ${bits.join(' · ')}`
-        })
+        const lines = files.map((file, index) => formatRenderFileLine(file, index))
         const header = [
           `已渲染 ${files.length} 张 · ${request.width}×${request.height} · ${request.steps} 步 · ${request.model} · 并发 ${concurrency} · 相对消耗 ${weight}`,
           artist === null
@@ -2836,8 +2869,7 @@ export function apply(ctx) {
           '',
           ...lines,
           '',
-          '在回复里内联显示：',
-          files.map((file) => `![生成图片](${file.file})`).join('\n')
+          formatInlineDisplayBlock(files)
         ].join('\n')
         // The model reads `text`; the phone draws `presentationMeta` from the
         // structured fields. Both come from the same render record.
@@ -2998,12 +3030,7 @@ export function apply(ctx) {
         ]
           .filter((line) => line !== '')
           .join('\n')
-        const lines = files.map((file, index) => {
-          const bits = [`${file.bytes} 字节`]
-          if (file.seed !== null) bits.push(`seed ${file.seed}`)
-          if (file.model) bits.push(file.model)
-          return `${index + 1}. ${file.file}\n   ${bits.join(' · ')}`
-        })
+        const lines = files.map((file, index) => formatRenderFileLine(file, index))
         return [
           header,
           free
@@ -3012,8 +3039,7 @@ export function apply(ctx) {
           '',
           ...lines,
           '',
-          '在回复里内联显示：',
-          files.map((file) => `![生成图片](${file.file})`).join('\n')
+          formatInlineDisplayBlock(files)
         ].join('\n')
       }
     })
@@ -3097,13 +3123,9 @@ export function apply(ctx) {
             ? `免费区间：像素积 ${request.width * request.height} ≤ ${FREE_AREA}、${request.steps} 步 ≤ 28、单张 —— 预期 0 Anlas。`
             : '超出 Opus 免费区间 —— 会消耗 Anlas。',
           '',
-          ...result.files.map(
-            (file, index) =>
-              `${index + 1}. ${file.file}\n   ${file.bytes} 字节${file.seed !== null ? ` · seed ${file.seed}` : ''}${file.model ? ` · ${file.model}` : ''}`
-          ),
+          ...result.files.map((file, index) => formatRenderFileLine(file, index)),
           '',
-          '在回复里内联显示：',
-          result.files.map((file) => `![生成图片](${file.file})`).join('\n')
+          formatInlineDisplayBlock(result.files)
         ].join('\n')
       }
     })
@@ -3143,10 +3165,10 @@ export function apply(ctx) {
         })
         const file = files[0]
         return [
-          `导演工具完成：${args.tool} · ${String(args.image ?? '')} → ${file.bytes} 字节`,
+          `导演工具完成：${args.tool} · ${String(args.image ?? '')}`,
+          formatRenderFileLine(file, 0),
           '',
-          '在回复里内联显示：',
-          `![生成图片](${file.file})`
+          formatInlineDisplayBlock([file])
         ].join('\n')
       }
     })
@@ -3775,6 +3797,18 @@ export function apply(ctx) {
         code_buttons: {
           type: 'boolean',
           description: 'Inject the 「🎨 生图」 button under prompt-looking code blocks (default off; off also stops the transcript scan).'
+        },
+        inline_preview_jpg: {
+          type: 'boolean',
+          description: 'Generate lightweight JPEG previews for inline display & AI inspection while preserving lossless PNGs (default true).'
+        },
+        inline_preview_quality: {
+          type: 'integer',
+          description: 'JPEG preview quality (40–95, default 82).'
+        },
+        inline_preview_max_edge: {
+          type: 'integer',
+          description: 'JPEG preview max edge in pixels (0 = keep original dimensions, default 1280).'
         }
       },
       output: { schema: { type: 'string' }, render: textRender((value) => value) },
@@ -3809,7 +3843,10 @@ export function apply(ctx) {
           artist_index: 'artistIndex',
           artist_source: 'artistSource',
           auto_generate: 'autoGenerate',
-          code_buttons: 'codeButtons'
+          code_buttons: 'codeButtons',
+          inline_preview_jpg: 'inlinePreviewJpg',
+          inline_preview_quality: 'inlinePreviewQuality',
+          inline_preview_max_edge: 'inlinePreviewMaxEdge'
         }
         for (const [key, field] of Object.entries(map)) {
           if (args[key] !== undefined) patch[field] = args[key]
@@ -3871,6 +3908,9 @@ export function apply(ctx) {
           'librarySourceDir',
           'maxImagesPerCall',
           'keepImages',
+          'inlinePreviewJpg',
+          'inlinePreviewQuality',
+          'inlinePreviewMaxEdge',
           'autoGenerate',
           'codeButtons',
           'mode',
@@ -4755,15 +4795,39 @@ export function apply(ctx) {
         const { file, bytes } = await readSandboxedFile(outputDir, url.searchParams.get('name'), {
           extensions: ['.png']
         })
+        const wantDownload = url.searchParams.get('download') === '1'
+        const wantPreview = url.searchParams.get('preview') === '1' && !wantDownload && config.inlinePreviewJpg !== false
+        if (wantPreview) {
+          const preview = await ensureJpegPreview({
+            outputDir,
+            pngName: basename(file),
+            pngBytes: bytes,
+            quality: config.inlinePreviewQuality,
+            maxEdge: config.inlinePreviewMaxEdge
+          }).catch(() => null)
+          if (preview?.previewFile) {
+            try {
+              const jpgBytes = await readFile(preview.previewFile)
+              res.writeHead(200, {
+                'Content-Type': 'image/jpeg',
+                'Cache-Control': 'public, max-age=31536000, immutable',
+                'Content-Length': jpgBytes.length
+              })
+              return res.end(jpgBytes)
+            } catch {
+              // fall through to lossless PNG
+            }
+          }
+        }
         const headers = {
           'Content-Type': 'image/png',
-          'Cache-Control': 'no-store',
+          'Cache-Control': wantDownload ? 'no-store' : 'public, max-age=31536000, immutable',
           'Content-Length': bytes.length
         }
         // `?download=1` asks for a file rather than a picture to render: a WebView
         // only hands the tap to the system downloader when the response says so.
         // (The page's <a download> attribute alone is ignored by Android WebView.)
-        if (url.searchParams.get('download') === '1') {
+        if (wantDownload) {
           headers['Content-Disposition'] = `attachment; filename="${basename(file).replace(/[^A-Za-z0-9._-]/g, '_')}"`
         }
         res.writeHead(200, headers)

@@ -25,7 +25,7 @@ const FORM_FIELDS = [
   'baseUrl', 'model', 'decode', 'proxy', 'requestTimeoutMs', 'useNewSharedTrial',
   'width', 'height', 'steps', 'scale', 'sampler', 'ucPreset', 'header',
   'negativePrompt', 'outputDir', 'sourceDir', 'libraryDir', 'librarySourceDir',
-  'maxImagesPerCall', 'keepImages', 'cfgRescale', 'noiseSchedule', 'variety', 'smea',
+  'maxImagesPerCall', 'keepImages', 'inlinePreviewJpg', 'inlinePreviewQuality', 'inlinePreviewMaxEdge', 'cfgRescale', 'noiseSchedule', 'variety', 'smea',
   'llmProvider', 'llmModel', 'llmMaxTokens', 'writerRetries',
   'autoCheckUpdate', 'autoApplyUpdate', 'updateMirror'
 ]

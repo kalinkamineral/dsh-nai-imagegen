@@ -39,7 +39,7 @@ function GalleryInspector({ file, folders = [], onAssignFolder, onOpenViewer, on
     return h('div', { className: 'nai-s-inspector nai-s-inspector-empty' }, h('div', { className: 'nai-s-empty' }, t('inspectorEmpty')))
   }
 
-  const src = `${API}/file?name=${encodeURIComponent(file.name)}`
+  const src = `${API}/file?name=${encodeURIComponent(file.name)}&preview=1`
   const request = meta?.request ?? {}
   const fileRow = (meta?.files ?? []).find((r) => r.name === file.name) ?? {}
   const promptText = String(request.userPrompt ?? request.prompt ?? '')

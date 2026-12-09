@@ -46,7 +46,7 @@ function SessionTimeline({ items, currentPrompt, onRestore, onView, onClear, t }
               title: item.fileName,
               onClick: () => onView(item.fileName)
             },
-            h('img', { src: `${API}/file?name=${encodeURIComponent(item.fileName)}`, alt: '', loading: 'lazy' })
+            h('img', { src: `${API}/file?name=${encodeURIComponent(item.fileName)}&preview=1`, alt: '', loading: 'lazy' })
           ),
           h(
             'div',

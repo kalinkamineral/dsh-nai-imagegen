@@ -74,7 +74,7 @@ function showFiles(slot, files) {
     const figure = document.createElement('figure')
     figure.style.cssText = 'margin:8px 0 0;display:flex;flex-direction:column;gap:4px'
     const image = document.createElement('img')
-    image.src = `${API}/file?name=${encodeURIComponent(name)}`
+    image.src = `${API}/file?name=${encodeURIComponent(name)}&preview=1`
     image.alt = 'NovelAI generated image'
     image.loading = 'lazy'
     markImage(image, { name, path: typeof file.file === 'string' ? file.file : '', kind: 'render' })

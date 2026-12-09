@@ -381,7 +381,7 @@ function NaiPanel(props) {
       // ucPreset 也在列：面板用 <select> 渲染它，取到的是字符串 "2"。
       // 后端 normalize 会强转，但其余数字字段都在这里转了，漏掉它会让
       // 「数字字段」的协议前后不一致，日后排查时容易误判。
-      for (const numeric of ['width', 'height', 'steps', 'scale', 'ucPreset', 'maxImagesPerCall', 'keepImages', 'cfgRescale', 'llmMaxTokens', 'writerRetries', 'requestTimeoutMs']) {
+      for (const numeric of ['width', 'height', 'steps', 'scale', 'ucPreset', 'maxImagesPerCall', 'keepImages', 'inlinePreviewQuality', 'inlinePreviewMaxEdge', 'cfgRescale', 'llmMaxTokens', 'writerRetries', 'requestTimeoutMs']) {
         if (patch[numeric] !== undefined && patch[numeric] !== '') patch[numeric] = Number(patch[numeric])
       }
       if (!patch.token) delete patch.token
@@ -3393,6 +3393,7 @@ function NaiPanel(props) {
         })
       )
     const fileUrl = (name) => `${API}/file?name=${encodeURIComponent(name)}`
+    const previewUrl = (name) => `${API}/file?name=${encodeURIComponent(name)}&preview=1`
     const shot = (file, hero) =>
       h(
         'div',
@@ -3414,7 +3415,7 @@ function NaiPanel(props) {
             }
           },
           h('img', {
-            src: fileUrl(file.name),
+            src: previewUrl(file.name),
             alt: file.name,
             loading: 'lazy',
             [IMG_ATTR]: '1',
@@ -5970,7 +5971,7 @@ function NaiPanel(props) {
                             if (!gallerySelecting) openViewer(file.name, galleryList)
                           }
                         },
-                        h('img', { src: fileUrl(file.name), alt: '', loading: 'lazy', [IMG_ATTR]: '1', 'data-nai-name': file.name, 'data-nai-kind': 'gallery' })
+                        h('img', { src: previewUrl(file.name), alt: '', loading: 'lazy', [IMG_ATTR]: '1', 'data-nai-name': file.name, 'data-nai-kind': 'gallery' })
                       ),
                       gallerySelecting
                         ? h('span', { className: 'nai-s-gal-check', 'data-on': chosen ? '1' : undefined, style: { pointerEvents: 'none' } }, chosen ? '✓' : '')
@@ -6863,6 +6864,25 @@ function NaiPanel(props) {
           field('maxImagesPerCall', t('guard'), { type: 'number', min: 1, max: 16, mono: true }),
           field('keepImages', t('keepImages'), { type: 'number', min: 0, mono: true })
         ),
+        h(
+          'label',
+          { className: 'nai-s-row', style: { gap: '6px', cursor: 'pointer', marginTop: '4px' } },
+          h('input', {
+            type: 'checkbox',
+            checked: form.inlinePreviewJpg !== false,
+            onChange: (event) => setForm((prev) => ({ ...prev, inlinePreviewJpg: event.target.checked }))
+          }),
+          h('span', { className: 'nai-s-label', style: { margin: 0 } }, t('sideInlinePreviewJpg'))
+        ),
+        form.inlinePreviewJpg !== false
+          ? h(
+              'div',
+              { className: 'nai-s-grid' },
+              field('inlinePreviewQuality', t('sideInlinePreviewQuality'), { type: 'number', min: 40, max: 95, mono: true }),
+              field('inlinePreviewMaxEdge', t('sideInlinePreviewMaxEdge'), { type: 'number', min: 0, max: 4096, step: 64, mono: true })
+            )
+          : null,
+        h('p', { className: 'nai-s-hint' }, t('sideInlinePreviewHint')),
         h('p', { className: 'nai-s-hint' }, t('sideDirsHint'))
       ),
       panelCard(

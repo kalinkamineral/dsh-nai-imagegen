@@ -58,7 +58,7 @@ window.__ModuleLoader__.load({
         'baseUrl', 'model', 'decode', 'proxy', 'requestTimeoutMs', 'useNewSharedTrial',
         'width', 'height', 'steps', 'scale', 'sampler', 'ucPreset', 'header',
         'negativePrompt', 'outputDir', 'sourceDir', 'libraryDir', 'librarySourceDir',
-        'maxImagesPerCall', 'keepImages', 'cfgRescale', 'noiseSchedule', 'variety', 'smea',
+        'maxImagesPerCall', 'keepImages', 'inlinePreviewJpg', 'inlinePreviewQuality', 'inlinePreviewMaxEdge', 'cfgRescale', 'noiseSchedule', 'variety', 'smea',
         'llmProvider', 'llmModel', 'llmMaxTokens', 'writerRetries',
         'autoCheckUpdate', 'autoApplyUpdate', 'updateMirror'
       ]
@@ -1454,7 +1454,7 @@ window.__ModuleLoader__.load({
           return h('div', { className: 'nai-s-inspector nai-s-inspector-empty' }, h('div', { className: 'nai-s-empty' }, t('inspectorEmpty')))
         }
 
-        const src = `${API}/file?name=${encodeURIComponent(file.name)}`
+        const src = `${API}/file?name=${encodeURIComponent(file.name)}&preview=1`
         const request = meta?.request ?? {}
         const fileRow = (meta?.files ?? []).find((r) => r.name === file.name) ?? {}
         const promptText = String(request.userPrompt ?? request.prompt ?? '')
@@ -1743,7 +1743,7 @@ window.__ModuleLoader__.load({
                         'data-selected': file.name === selectedName ? '1' : undefined,
                         onClick: () => onPick(file.name)
                       },
-                      h('img', { src: `${API}/file?name=${encodeURIComponent(file.name)}`, alt: file.name, loading: 'lazy' }),
+                      h('img', { src: `${API}/file?name=${encodeURIComponent(file.name)}&preview=1`, alt: file.name, loading: 'lazy' }),
                       h('div', { className: 'nai-s-modal-card-name nai-s-mono' }, file.name)
                     )
                   )
@@ -2022,7 +2022,7 @@ window.__ModuleLoader__.load({
                 'div',
                 { className: 'nai-s-pref-picker' },
                 shots.slice(0, 18).map((file) => {
-                  const url = `${API}/file?name=${encodeURIComponent(file.name)}`
+                  const url = `${API}/file?name=${encodeURIComponent(file.name)}&preview=1`
                   return h(
                     'button',
                     {
@@ -2652,7 +2652,7 @@ window.__ModuleLoader__.load({
                     title: item.fileName,
                     onClick: () => onView(item.fileName)
                   },
-                  h('img', { src: `${API}/file?name=${encodeURIComponent(item.fileName)}`, alt: '', loading: 'lazy' })
+                  h('img', { src: `${API}/file?name=${encodeURIComponent(item.fileName)}&preview=1`, alt: '', loading: 'lazy' })
                 ),
                 h(
                   'div',
@@ -2894,7 +2894,7 @@ window.__ModuleLoader__.load({
           const figure = document.createElement('figure')
           figure.style.cssText = 'margin:8px 0 0;display:flex;flex-direction:column;gap:4px'
           const image = document.createElement('img')
-          image.src = `${API}/file?name=${encodeURIComponent(name)}`
+          image.src = `${API}/file?name=${encodeURIComponent(name)}&preview=1`
           image.alt = 'NovelAI generated image'
           image.loading = 'lazy'
           markImage(image, { name, path: typeof file.file === 'string' ? file.file : '', kind: 'render' })
@@ -3124,11 +3124,26 @@ window.__ModuleLoader__.load({
         })
       }
 
+      /** Strip `&preview=1` so right-click Copy/Save always fetches the lossless original PNG. */
+      function originalImageSrc(image) {
+        const src = String(image?.src ?? '')
+        try {
+          const parsed = new URL(src, window.location?.href || 'http://127.0.0.1')
+          if (parsed.searchParams.has('preview')) {
+            parsed.searchParams.delete('preview')
+            return parsed.toString()
+          }
+        } catch {
+          // ignore malformed URL
+        }
+        return src.replace(/([?&])preview=1(?:&|$)/, (_m, sep) => (sep === '?' ? '?' : '')).replace(/\?$/, '')
+      }
+
       async function copyImageToClipboard(image) {
         if (navigator.clipboard === undefined || typeof ClipboardItem === 'undefined') {
           throw new Error('这个环境不支持把图片写进剪贴板')
         }
-        const response = await fetch(image.src)
+        const response = await fetch(originalImageSrc(image))
         if (!response.ok) throw new Error(`读取图片失败（HTTP ${response.status}）`)
         const blob = await response.blob()
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob.type === 'image/png' ? blob : await toPng(blob) })])
@@ -3195,7 +3210,7 @@ window.__ModuleLoader__.load({
             ? []
             : [
                 item(t('saveAs'), async () => {
-                  const response = await fetch(image.src)
+                  const response = await fetch(originalImageSrc(image))
                   if (!response.ok) throw new Error(`HTTP ${response.status}`)
                   const blob = await response.blob()
                   const url = URL.createObjectURL(blob)
@@ -4014,6 +4029,10 @@ window.__ModuleLoader__.load({
             sideDirs: 'Folders and limits',
             sideSourceDir: 'img2img base folder',
             sideDirsHint: 'The output folder is also where inline chat images come from. A blank base folder means _in/nai next to the output folder.',
+            sideInlinePreviewJpg: 'Use compressed JPEG previews for inline chat & gallery (recommended; lossless PNG kept)',
+            sideInlinePreviewQuality: 'JPEG preview quality (40–95)',
+            sideInlinePreviewMaxEdge: 'JPEG preview max edge (0 = original)',
+            sideInlinePreviewHint: 'Writes ~150 KB companion JPEGs under previews/ for chat embedding, AI inspection, and gallery thumbnails so dozens of renders do not bloat Antigravity / DSH memory; download, copy, and metadata reading always use the lossless PNG.',
             sideHealth: 'Health check',
             sideHealthIdle: 'not run',
             sideHealthOk: 'all passed',
@@ -4825,6 +4844,10 @@ window.__ModuleLoader__.load({
             sideDirs: '目录与限额',
             sideSourceDir: '图生图底图目录',
             sideDirsHint: '出图目录也是正文内联图片的来源。底图目录留空时，取出图目录旁的 _in/nai。',
+            sideInlinePreviewJpg: '内联显示与图库使用 JPG 压缩预览（推荐，原图 PNG 完整保留）',
+            sideInlinePreviewQuality: 'JPG 预览质量（40–95）',
+            sideInlinePreviewMaxEdge: 'JPG 预览最大边长（0=原尺寸）',
+            sideInlinePreviewHint: '开启后自动在 previews/ 生成 ~150 KB 轻量 JPG 供对话内联、AI 读图与图库墙使用，避免十几张原图 PNG 撑爆 Antigravity / DSH 内存；下载、复制与读参数始终使用无损原图 PNG。',
             sideHealth: '自检',
             sideHealthIdle: '未运行',
             sideHealthOk: '全部通过',
@@ -5932,7 +5955,7 @@ window.__ModuleLoader__.load({
             // ucPreset 也在列：面板用 <select> 渲染它，取到的是字符串 "2"。
             // 后端 normalize 会强转，但其余数字字段都在这里转了，漏掉它会让
             // 「数字字段」的协议前后不一致，日后排查时容易误判。
-            for (const numeric of ['width', 'height', 'steps', 'scale', 'ucPreset', 'maxImagesPerCall', 'keepImages', 'cfgRescale', 'llmMaxTokens', 'writerRetries', 'requestTimeoutMs']) {
+            for (const numeric of ['width', 'height', 'steps', 'scale', 'ucPreset', 'maxImagesPerCall', 'keepImages', 'inlinePreviewQuality', 'inlinePreviewMaxEdge', 'cfgRescale', 'llmMaxTokens', 'writerRetries', 'requestTimeoutMs']) {
               if (patch[numeric] !== undefined && patch[numeric] !== '') patch[numeric] = Number(patch[numeric])
             }
             if (!patch.token) delete patch.token
@@ -8944,6 +8967,7 @@ window.__ModuleLoader__.load({
               })
             )
           const fileUrl = (name) => `${API}/file?name=${encodeURIComponent(name)}`
+          const previewUrl = (name) => `${API}/file?name=${encodeURIComponent(name)}&preview=1`
           const shot = (file, hero) =>
             h(
               'div',
@@ -8965,7 +8989,7 @@ window.__ModuleLoader__.load({
                   }
                 },
                 h('img', {
-                  src: fileUrl(file.name),
+                  src: previewUrl(file.name),
                   alt: file.name,
                   loading: 'lazy',
                   [IMG_ATTR]: '1',
@@ -11521,7 +11545,7 @@ window.__ModuleLoader__.load({
                                   if (!gallerySelecting) openViewer(file.name, galleryList)
                                 }
                               },
-                              h('img', { src: fileUrl(file.name), alt: '', loading: 'lazy', [IMG_ATTR]: '1', 'data-nai-name': file.name, 'data-nai-kind': 'gallery' })
+                              h('img', { src: previewUrl(file.name), alt: '', loading: 'lazy', [IMG_ATTR]: '1', 'data-nai-name': file.name, 'data-nai-kind': 'gallery' })
                             ),
                             gallerySelecting
                               ? h('span', { className: 'nai-s-gal-check', 'data-on': chosen ? '1' : undefined, style: { pointerEvents: 'none' } }, chosen ? '✓' : '')
@@ -12414,6 +12438,25 @@ window.__ModuleLoader__.load({
                 field('maxImagesPerCall', t('guard'), { type: 'number', min: 1, max: 16, mono: true }),
                 field('keepImages', t('keepImages'), { type: 'number', min: 0, mono: true })
               ),
+              h(
+                'label',
+                { className: 'nai-s-row', style: { gap: '6px', cursor: 'pointer', marginTop: '4px' } },
+                h('input', {
+                  type: 'checkbox',
+                  checked: form.inlinePreviewJpg !== false,
+                  onChange: (event) => setForm((prev) => ({ ...prev, inlinePreviewJpg: event.target.checked }))
+                }),
+                h('span', { className: 'nai-s-label', style: { margin: 0 } }, t('sideInlinePreviewJpg'))
+              ),
+              form.inlinePreviewJpg !== false
+                ? h(
+                    'div',
+                    { className: 'nai-s-grid' },
+                    field('inlinePreviewQuality', t('sideInlinePreviewQuality'), { type: 'number', min: 40, max: 95, mono: true }),
+                    field('inlinePreviewMaxEdge', t('sideInlinePreviewMaxEdge'), { type: 'number', min: 0, max: 4096, step: 64, mono: true })
+                  )
+                : null,
+              h('p', { className: 'nai-s-hint' }, t('sideInlinePreviewHint')),
               h('p', { className: 'nai-s-hint' }, t('sideDirsHint'))
             ),
             panelCard(

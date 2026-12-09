@@ -3171,6 +3171,98 @@ await check('Antigravity LLM adapter supports custom OpenAI/Gemini endpoints (wi
   }
 })
 
+await check('zero-dep JPEG preview encodes PNGs, serves /file?preview=1 as JPEG while keeping lossless PNG, and cleans up on delete', async () => {
+  const { ensureJpegPreview, pngToJpegBuffer, previewPathFor } = await import('../lib/jpeg-preview.js')
+  const { persist } = await import('../lib/nai.js')
+  const { existsSync } = await import('node:fs')
+
+  // Build a real 128x96 RGB PNG using pure Node zlib (non-flat gradient so JPEG compression is meaningful)
+  function makeTestRgbPng(w, h) {
+    const raw = Buffer.alloc((w * 3 + 1) * h)
+    for (let y = 0; y < h; y += 1) {
+      const row = y * (w * 3 + 1)
+      raw[row] = 0
+      for (let x = 0; x < w; x += 1) {
+        const px = row + 1 + x * 3
+        raw[px] = (x * 2) & 0xff
+        raw[px + 1] = (y * 2) & 0xff
+        raw[px + 2] = ((x + y) * 3) & 0xff
+      }
+    }
+    const crcTable = new Uint32Array(256)
+    for (let n = 0; n < 256; n += 1) {
+      let c = n
+      for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+      crcTable[n] = c >>> 0
+    }
+    const crc32 = (buf) => {
+      let c = 0xffffffff
+      for (let i = 0; i < buf.length; i += 1) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8)
+      return (c ^ 0xffffffff) >>> 0
+    }
+    const chunk = (type, data) => {
+      const t = Buffer.from(type, 'ascii')
+      const len = Buffer.alloc(4)
+      len.writeUInt32BE(data.length, 0)
+      const crc = Buffer.alloc(4)
+      crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0)
+      return Buffer.concat([len, t, data, crc])
+    }
+    const ihdr = Buffer.alloc(13)
+    ihdr.writeUInt32BE(w, 0)
+    ihdr.writeUInt32BE(h, 4)
+    ihdr[8] = 8
+    ihdr[9] = 2
+    return Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', ihdr),
+      chunk('IDAT', deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0))
+    ])
+  }
+
+  const testPng = makeTestRgbPng(320, 240)
+  const jpgFull = await pngToJpegBuffer(testPng, { quality: 82, maxEdge: 1280 })
+  assert.ok(Buffer.isBuffer(jpgFull) && jpgFull.length > 0)
+  assert.deepEqual(sniffImage(jpgFull), { mime: 'image/jpeg', width: 320, height: 240 })
+
+  const jpgScaled = await pngToJpegBuffer(testPng, { quality: 80, maxEdge: 256 })
+  assert.deepEqual(sniffImage(jpgScaled), { mime: 'image/jpeg', width: 256, height: 192 })
+
+  const outDir = await mkdtemp(join(tmpdir(), 'nai-jpg-prev-'))
+  try {
+    const written = await persist({ outputDir: outDir, images: [testPng], request: { prompt: 'test' }, preview: { enabled: true, quality: 82, maxEdge: 1280 } })
+    assert.equal(written.length, 1)
+    assert.ok(written[0].previewFile && existsSync(written[0].previewFile), 'persist must write companion preview JPEG')
+    assert.ok(written[0].previewBytes > 0)
+
+    // Configure host outputDir to outDir and verify /file vs /file?preview=1 and /gallery/delete cleanup
+    const prevCfg = JSON.parse((await call(handler, { url: '/nai-imagegen/api/config' })).body)
+    try {
+      await call(handler, { method: 'POST', url: '/nai-imagegen/api/config', body: JSON.stringify({ outputDir: outDir, inlinePreviewJpg: true }) })
+      const previewRes = await call(handler, { url: `/nai-imagegen/api/file?name=${encodeURIComponent(written[0].name)}&preview=1` })
+      assert.equal(previewRes.status, 200)
+      assert.equal(previewRes.headers['Content-Type'], 'image/jpeg')
+      assert.equal(previewRes.body[0], 0xff)
+      assert.equal(previewRes.body[1], 0xd8)
+
+      const origRes = await call(handler, { url: `/nai-imagegen/api/file?name=${encodeURIComponent(written[0].name)}` })
+      assert.equal(origRes.status, 200)
+      assert.equal(origRes.headers['Content-Type'], 'image/png')
+      assert.equal(origRes.body.equals(testPng), true, 'lossless PNG must stay untouched')
+
+      const delRes = await call(handler, { method: 'POST', url: '/nai-imagegen/api/gallery/delete', body: JSON.stringify({ names: [written[0].name] }) })
+      assert.equal(delRes.status, 200)
+      assert.equal(existsSync(written[0].file), false)
+      assert.equal(existsSync(previewPathFor(outDir, written[0].name)), false, 'companion JPEG preview must be deleted with its PNG')
+    } finally {
+      await call(handler, { method: 'POST', url: '/nai-imagegen/api/config', body: JSON.stringify({ outputDir: prevCfg.outputDir }) })
+    }
+  } finally {
+    await rm(outDir, { recursive: true, force: true })
+  }
+})
+
 // --------------------------------------------------------------------- report --
 if (failures.length > 0) {
   console.error(`\n${passed} passed, ${failures.length} failed`)

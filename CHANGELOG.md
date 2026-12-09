@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-09 · 1.1.1
+
+### Added & Optimized
+
+- **零外部依赖 JPG 压缩预览，大幅降低对话内联渲染延迟与 Antigravity / DSH 内存占用**：新增 `lib/jpeg-preview.js`（DSH 存在 `sharp` 时走原生加速，其余环境自动使用内置纯 JS PNG 解码 + Baseline 4:2:0 JPEG 编码，单张 `832×1216` 仅约 32 ms），默认开启 `inlinePreviewJpg`（可在「设置 → 目录与上限」或 `nai_config` 中开关及调节质量 `40–95` 与最大边长）：
+  - **原图 PNG 100% 无损保留**：每次生图/图生图/重绘/导演工具在保留无损原图 PNG 的同时，自动于 `<outputDir>/previews/<stem>.jpg` 生成 ~120–180 KB 的高质量 JPG 预览（体积缩减约 90–95%），删除或按 `keepImages` 清理原图时自动同步清理预览文件。
+  - **对话内联与 AI 读图默认走 JPG 预览**：`nai_generate`、`nai_img2img`、`nai_inpaint`、`nai_director` 返回的 Markdown 内联代码与工具说明均引导 Agent 嵌入并优先读取轻量 JPG 预览，彻底解决生十几张原图 PNG 导致 Antigravity / DSH 对话记录暴涨、内存飙至 2 GB 的问题，同时清晰列明无损原图 PNG 路径。
+  - **工作室图库墙 / 缩略图提速**：新增 `GET /file?name=...&preview=1`（支持对历史旧图懒生成 JPG 并附加 `immutable` 缓存头），图库网格、历史时间轴、参考图选择器与聊天卡片全部加载轻量 JPG；右键保存/复制图片、大图全屏查看、下载原图、局部重绘底图与 `nai_read_image` 读参数始终严格读取无损原图 PNG。
+
 ## 2026-12-08 · 1.1.0
 
 ### Added

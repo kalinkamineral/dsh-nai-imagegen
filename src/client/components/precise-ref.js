@@ -264,7 +264,7 @@ function PreciseRefCard({
           'div',
           { className: 'nai-s-pref-picker' },
           shots.slice(0, 18).map((file) => {
-            const url = `${API}/file?name=${encodeURIComponent(file.name)}`
+            const url = `${API}/file?name=${encodeURIComponent(file.name)}&preview=1`
             return h(
               'button',
               {

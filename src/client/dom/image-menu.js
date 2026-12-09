@@ -63,11 +63,26 @@ async function toPng(blob) {
   })
 }
 
+/** Strip `&preview=1` so right-click Copy/Save always fetches the lossless original PNG. */
+function originalImageSrc(image) {
+  const src = String(image?.src ?? '')
+  try {
+    const parsed = new URL(src, window.location?.href || 'http://127.0.0.1')
+    if (parsed.searchParams.has('preview')) {
+      parsed.searchParams.delete('preview')
+      return parsed.toString()
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return src.replace(/([?&])preview=1(?:&|$)/, (_m, sep) => (sep === '?' ? '?' : '')).replace(/\?$/, '')
+}
+
 async function copyImageToClipboard(image) {
   if (navigator.clipboard === undefined || typeof ClipboardItem === 'undefined') {
     throw new Error('这个环境不支持把图片写进剪贴板')
   }
-  const response = await fetch(image.src)
+  const response = await fetch(originalImageSrc(image))
   if (!response.ok) throw new Error(`读取图片失败（HTTP ${response.status}）`)
   const blob = await response.blob()
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob.type === 'image/png' ? blob : await toPng(blob) })])
@@ -134,7 +149,7 @@ function openImageMenu(image, x, y, t) {
       ? []
       : [
           item(t('saveAs'), async () => {
-            const response = await fetch(image.src)
+            const response = await fetch(originalImageSrc(image))
             if (!response.ok) throw new Error(`HTTP ${response.status}`)
             const blob = await response.blob()
             const url = URL.createObjectURL(blob)
