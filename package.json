@@ -5,6 +5,12 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "author": "Kalinka, Antigravity (Google DeepMind) & DeepSeek",
+  "contributors": [
+    { "name": "Kalinka", "url": "https://github.com/kalinkamineral" },
+    { "name": "Antigravity (Google DeepMind)" },
+    { "name": "DeepSeek" }
+  ],
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

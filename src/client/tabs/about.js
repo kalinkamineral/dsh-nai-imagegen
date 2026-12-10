@@ -87,6 +87,8 @@ function AboutTab({
       h(
         'div',
         { className: 'nai-s-about-kv' },
+        h('span', { className: 'nai-s-label' }, t('aboutCreators')),
+        h('span', null, t('aboutCreatorsValue')),
         h('span', { className: 'nai-s-label' }, t('aboutRuntime')),
         h('span', { className: 'nai-s-mono' }, `${about?.nodeVersion || '—'} · ${about?.platform || '—'}/${about?.arch || '—'}`),
         h('span', { className: 'nai-s-label' }, t('aboutInstallDir')),

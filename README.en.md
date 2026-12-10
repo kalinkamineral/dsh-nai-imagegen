@@ -105,6 +105,13 @@ npm run verify         # offline verification suite
 
 No runtime dependencies; Node.js 22.19+ is enough. Restart DSH after host-code changes; a page refresh is enough for client-only changes.
 
+## Creators & Credits
+
+- **Kalinka** ([@kalinkamineral](https://github.com/kalinkamineral)) — Project creator & maintainer
+- **Antigravity (Google DeepMind)** — Co-creation, desktop studio redesign, Antigravity plugin hardening, and core feature engineering
+- **DeepSeek** — DeepSeek Harness (DSH) ecosystem and co-creation support
+- **Community contributors**: [@Anyno001](https://github.com/Anyno001) (PR #1 Antigravity plugin & MCP App adapter), [@ITSUKI0712](https://github.com/ITSUKI0712) (PR #2 V5 Precise Reference protocol alignment)
+
 ## License
 
 [MIT](LICENSE)

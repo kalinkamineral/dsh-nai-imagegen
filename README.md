@@ -115,6 +115,13 @@ npm run verify         # 离线验证套件
 
 无外部运行时依赖，只需要 Node.js 22.19+。改动宿主代码后需重启 DSH；仅前端改动刷新页面即可。
 
+## 创作者与致谢
+
+- **Kalinka**（[@kalinkamineral](https://github.com/kalinkamineral)）— 项目发起与维护
+- **Antigravity (Google DeepMind)** — 联合创作、工作室界面重构、Antigravity 插件适配与核心模块开发
+- **DeepSeek** — DeepSeek Harness（DSH）生态与联合创作支持
+- **社区贡献者**：[@Anyno001](https://github.com/Anyno001)（PR #1 Antigravity 插件与 MCP App 适配）、[@ITSUKI0712](https://github.com/ITSUKI0712)（PR #2 V5 精准参考协议对齐）
+
 ## 许可
 
 [MIT](LICENSE)
