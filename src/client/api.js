@@ -1,7 +1,7 @@
 /**
  * Shared constants, API client and CSS style injection for the browser half.
  */
-const SIDE_CSS = require('./styles/side.css')
+const SIDE_CSS = require('./styles/side.css') + '\n' + require('./styles/chat.css')
 
 const NS = 'naiImagegen'
 const API = '/nai-imagegen/api'

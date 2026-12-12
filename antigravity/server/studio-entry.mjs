@@ -1,4 +1,5 @@
 import React from 'react'
+import { studioCardComponents } from './studio-cards.mjs'
 import { createRoot } from 'react-dom/client'
 import {
   App,
@@ -138,6 +139,17 @@ function applyThemeContext(ctx) {
   }
 }
 
+const cardView = document.documentElement.dataset.naiView === 'card'
+let currentResult = null
+let publishResult = null
+let unmount = null
+let disposed = false
+function receiveResult(result) {
+  if (!cardView || disposed) return
+  currentResult = result
+  publishResult?.(result)
+}
+
 async function initMcpAppBridge() {
   // Only connect the MCP App postMessage bridge when embedded in an iframe.
   if (window.parent === window) {
@@ -147,8 +159,15 @@ async function initMcpAppBridge() {
   }
   try {
     const app = new App({ name: 'NovelAI Studio', version: APP_VERSION }, {})
-    app.ontoolinput = () => {}
-    app.ontoolresult = () => {}
+    // The host may deliver the result before React mounts. Buffer the last
+    // notification; tool input must never submit a second generation request.
+    app.ontoolresult = receiveResult
+    app.ontoolcancelled = () => receiveResult({ cancelled: true })
+    app.onteardown = async () => {
+      disposed = true
+      unmount?.()
+      return {}
+    }
     app.onhostcontextchanged = (ctx) => applyThemeContext(ctx)
     await app.connect()
     applyThemeContext(app.getHostContext())
@@ -176,7 +195,9 @@ function mountStudio() {
   const dict = lang === 'en' && mod.en ? mod.en : mod.zh || {}
   const t = makeTranslator(dict)
 
-  function StudioRoot() {
+  const h = React.createElement
+  const { Shelf, Card } = studioCardComponents(React, mod.studioCards, t)
+  function Workbench({ action, shelf }) {
     const [narrow, setNarrow] = React.useState(() => window.innerWidth < 720)
     React.useEffect(() => {
       const onResize = () => setNarrow(window.innerWidth < 720)
@@ -187,13 +208,44 @@ function mountStudio() {
     return React.createElement(
       'div',
       { className: narrow ? 'nai-ag-shell is-side' : 'nai-ag-shell is-page' },
-      React.createElement(mod.NaiPanel, { t, layout: narrow ? 'side' : 'page' })
+      h(mod.NaiPanel, { t, layout: narrow ? 'side' : 'page', studio: true,
+        studioAction: action, studioChat: shelf ? h(Shelf) : null })
     )
   }
 
-  createRoot(rootEl).render(React.createElement(StudioRoot))
+  function ResultApp() {
+    const [result, setResult] = React.useState(currentResult)
+    const [action, setAction] = React.useState(null)
+    const [inStudio, setInStudio] = React.useState(false)
+    React.useEffect(() => {
+      publishResult = setResult
+      setResult(currentResult)
+      return () => { publishResult = null }
+    }, [])
+    const panelAction = React.useCallback((command, name) => {
+      setAction({ action: command, name })
+      setInStudio(true)
+      return true
+    }, [])
+    const data = result?.structuredContent?.naiCard
+    const message = !result ? t('agWaiting') : result.cancelled ? t('sideRenderCancelled')
+      : result.isError ? result.content?.find((row) => row.type === 'text')?.text || t('failed')
+        : data ? '' : t('sideViewerNoMeta')
+    return h('div', { className: 'nai-ag-result' },
+      h('div', { hidden: inStudio }, message
+        ? h('div', { className: 'nai-ag-note', role: result?.isError ? 'alert' : 'status' }, message)
+        : h(Card, { data, panelAction })),
+      action ? h('div', { hidden: !inStudio },
+        h('button', { type: 'button', className: 'nai-ag-return', onClick: () => setInStudio(false) }, t('agReturn')),
+        h(Workbench, { action })) : null)
+  }
+  document.documentElement.lang = lang
+  const root = createRoot(rootEl)
+  const removeMenu = mod.installImageMenu(t)
+  unmount = () => { root.unmount(); removeMenu(); currentResult = null; unmount = null }
+  root.render(cardView ? h(ResultApp) : h(Workbench, { shelf: true }))
 }
 
 initMcpAppBridge().finally(() => {
-  mountStudio()
+  if (!disposed) mountStudio()
 })

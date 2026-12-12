@@ -41,13 +41,14 @@ const result = await build({
 const entryJs = result.outputFiles[0].text
 const upstreamClientJs = await readFile(UPSTREAM_CLIENT, 'utf8')
 const upstreamSideCss = await readFile(UPSTREAM_SIDE_CSS, 'utf8')
+const chatCss = await readFile(join(REPO_ROOT, 'src', 'client', 'styles', 'chat.css'), 'utf8')
 
 // Escape closing script/style tags safely for inline HTML blocks.
 const safeScript = (code) => code.replace(/<\/script/gi, '<\\/script')
 const safeStyle = (css) => css.replace(/<\/style/gi, '<\\/style')
 
 const html = `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-nai-view="studio">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -101,6 +102,19 @@ const html = `<!doctype html>
   </style>
   <style id="nai-imagegen-side-css">
 ${safeStyle(upstreamSideCss)}
+${safeStyle(chatCss)}
+    html[data-nai-view="card"], html[data-nai-view="card"] :is(body,#root) { height:auto; overflow:auto }
+    .nai-ag-result { max-width:664px; margin:auto; padding:8px; font-size:13px }
+    .nai-ag-result .nai-chat-card { margin:0 auto }
+    .nai-ag-result [hidden] { display:none !important }
+    .nai-ag-result .nai-ag-shell { height:clamp(420px,85dvh,840px) }
+    .nai-ag-result .nai-s-page { box-sizing:border-box }
+    .nai-ag-result .nai-ag-return { margin:0 0 8px; cursor:pointer; padding:8px; border:1px solid var(--dsw-alias-border-l2); border-radius:8px; color:inherit; background:var(--dsw-alias-bg-module-platform) }
+    .nai-ag-result .nai-ag-note { padding:8px; overflow-wrap:anywhere; color:var(--dsw-alias-label-secondary) }
+    .nai-ag-cards { min-width:0; max-width:100% }
+    .nai-ag-cards > summary { cursor:pointer; font-weight:600; padding-block:8px }
+    .nai-ag-cards .nai-chat-card { margin:8px 0 }
+    .nai-ag-cards .nai-s-field { margin-bottom:8px }
   </style>
 </head>
 <body>

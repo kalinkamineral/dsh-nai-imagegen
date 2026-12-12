@@ -5,6 +5,20 @@ const React = require('react')
 const h = React.createElement
 const { fmtCount, fmtDuration } = require('../utils/workbench.js')
 
+function QuotaStatus({ balance, busy, t }) {
+  const rows = balance?.keys ?? []
+  const count = rows.filter((key) => key.ok).length
+  const date = Date.parse(balance?.checkedAt)
+  const time = Number.isFinite(date) ? new Date(date).toLocaleTimeString([], { hour12: false }) : ''
+  const partial = count > 0 && count < rows.length
+  const status = busy ? t('quotaRefreshing')
+    : balance?.error ? [t('quotaFailed') + ': ' + balance.error, time && t('quotaStale') + ' ' + time].filter(Boolean).join(' · ')
+    : !time ? t('sideBalanceHint')
+    : [t('quotaUpdated') + ' ' + time, partial && t('quotaPartial') + ' ' + count + '/' + rows.length].filter(Boolean).join(' · ')
+  return h('div', { className: 'nai-s-quota-status', role: 'status', 'aria-atomic': true,
+    'data-warning': !busy && (balance?.error || partial) ? '1' : undefined }, status)
+}
+
 function tierLabelOf(tier) {
   if (tier === 3) return 'Opus'
   if (tier === 2) return 'Scroll'
@@ -14,7 +28,7 @@ function tierLabelOf(tier) {
 }
 
 function energyToneOf(energy) {
-  if (!energy || energy.unavailable || !Number.isFinite(Number(energy.percent))) return 'muted'
+  if (!energy || energy.unavailable || energy.percent == null || !Number.isFinite(Number(energy.percent))) return 'muted'
   const pct = Number(energy.percent)
   if (pct >= 50) return 'ok'
   if (pct >= 20) return 'warn'
@@ -40,7 +54,7 @@ function QuotaList(props) {
     'div',
     { className: 'nai-s-qlist' },
     rows.map((row, idx) => {
-      const ePct = row.ok && row.energy && !row.energy.unavailable && Number.isFinite(Number(row.energy.percent)) ? Math.max(0, Math.min(100, Number(row.energy.percent))) : null
+      const ePct = row.ok && row.energy && !row.energy.unavailable && row.energy.percent != null && Number.isFinite(Number(row.energy.percent)) ? Math.max(0, Math.min(100, Number(row.energy.percent))) : null
       const tone = energyToneOf(row.energy)
       const refill =
         row.ok && row.energy && !row.energy.unavailable && Number.isFinite(Number(row.energy.refillSeconds)) && row.energy.refillSeconds > 0
@@ -110,16 +124,20 @@ function QuotaGauge(props) {
   const { balance, busy = false, credentialOk = false, onRefresh, onOpenSettings, t = (k) => k } = props
   const [open, setOpen] = React.useState(false)
   const [, setTick] = React.useState(0)
+  const hasCountdown = balance?.keys?.some((key) => key.ok && key.energy?.refillSeconds > 0)
   const wrapRef = React.useRef(null)
 
   React.useEffect(() => {
     if (!open) return undefined
-    const timer = setInterval(() => setTick((n) => n + 1), 1000)
+    const timer = hasCountdown ? setInterval(() => setTick((n) => n + 1), 1000) : null
     const onPointerDown = (event) => {
       if (wrapRef.current && !wrapRef.current.contains(event.target)) setOpen(false)
     }
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') {
+        setOpen(false)
+        wrapRef.current?.querySelector('.nai-s-quota-pill')?.focus()
+      }
     }
     document.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('keydown', onKeyDown)
@@ -128,7 +146,7 @@ function QuotaGauge(props) {
       document.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [open])
+  }, [open, hasCountdown])
 
   if (!credentialOk) return null
 
@@ -140,7 +158,7 @@ function QuotaGauge(props) {
   const elapsedSec = checkedMs > 0 ? Math.max(0, Math.floor((Date.now() - checkedMs) / 1000)) : 0
 
   const energy = primary?.energy ?? null
-  const hasEnergy = Boolean(energy && !energy.unavailable && Number.isFinite(Number(energy.percent)))
+  const hasEnergy = Boolean(energy && !energy.unavailable && energy.percent != null && Number.isFinite(Number(energy.percent)))
   const ePct = hasEnergy ? Math.max(0, Math.min(100, Number(energy.percent))) : null
   const eTone = energyToneOf(energy)
   const liveRefill =
@@ -153,7 +171,9 @@ function QuotaGauge(props) {
   // Aggregate Anlas across healthy keys when multiple keys exist, or show primary
   const fixedTotal = okRows.reduce((sum, r) => sum + Math.max(0, Number(r.anlas?.fixed) || 0), 0)
   const purchasedTotal = okRows.reduce((sum, r) => sum + Math.max(0, Number(r.anlas?.purchased) || 0), 0)
-  const anlasTotal = okRows.reduce((sum, r) => sum + Math.max(0, Number(r.anlas?.total) || 0), 0)
+  const anlasTotal = okRows.reduce((sum, r) => sum + Math.max(
+    Number(r.anlas?.total) || 0, (Number(r.anlas?.fixed) || 0) + (Number(r.anlas?.purchased) || 0), 0
+  ), 0)
   const fixedPct = anlasTotal > 0 ? Math.min(100, Math.round((fixedTotal / anlasTotal) * 100)) : 0
   const purchasedPct = anlasTotal > 0 ? Math.max(0, 100 - fixedPct) : 0
   const preciseRefEst = Math.floor(anlasTotal / 5)
@@ -162,12 +182,12 @@ function QuotaGauge(props) {
   // SVG Ring constants (r = 26 -> circumference ≈ 163.36)
   const ringR = 26
   const ringCirc = 2 * Math.PI * ringR
-  const ringOffset = ePct === null ? ringCirc * 0.75 : ringCirc * (1 - ePct / 100)
+  const ringOffset = ePct === null ? ringCirc : ringCirc * (1 - ePct / 100)
 
   const handleToggle = () => {
     const next = !open
     setOpen(next)
-    if (next && balance === null && !busy && typeof onRefresh === 'function') {
+    if (next && (!balance || balance.error) && !busy && typeof onRefresh === 'function') {
       onRefresh()
     }
   }
@@ -230,19 +250,16 @@ function QuotaGauge(props) {
               {
                 type: 'button',
                 className: 'nai-s-btn',
-                'data-kind': 'ghost',
+                'aria-busy': busy,
                 'data-size': 's',
                 disabled: busy,
                 onClick: () => onRefresh && onRefresh()
               },
-              busy ? t('loading') : `↻ ${t('refresh')}`
+              busy ? t('quotaRefreshing') : t('sideBalanceRefresh')
             )
           ),
-          balance?.error
-            ? h('p', { className: 'nai-s-hint', style: { color: 'var(--bad)', margin: 0 } }, balance.error)
-            : primary === null
-              ? h('p', { className: 'nai-s-hint', style: { margin: 0 } }, busy ? t('loading') : t('sideBalanceHint'))
-              : h(
+          h(QuotaStatus, { balance, busy, t }),
+          primary === null ? null : h(
                   'div',
                   { className: 'nai-s-quota-hero' },
                   // Energy Ring + Refill ETA
@@ -375,4 +392,4 @@ function QuotaGauge(props) {
   )
 }
 
-module.exports = { QuotaGauge, QuotaList }
+module.exports = { QuotaGauge, QuotaList, QuotaStatus }

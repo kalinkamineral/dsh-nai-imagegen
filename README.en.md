@@ -45,6 +45,10 @@ Copy the repository into the phone's local engine at `/root/.dsh/dsh-go/plugins/
 dsh plugin --profile web add /root/.dsh/dsh-go/plugins/dsh-nai-imagegen
 ```
 
+### Google Antigravity
+
+Clone the repository into `~/.gemini/config/plugins/nai-imagegen` and enable **NovelAI ImageGen** under **Customizations → Plugins**. The prebuilt Studio app is included. Hosts supporting MCP Apps tool views can show the prompt and result cards directly. Otherwise use **NovelAI Studio → Create → Chat cards** to preview a pasted prompt or open the latest gallery batch. Antigravity does not scan chat messages or auto-render code blocks.
+
 ## Configuration
 
 Sidebar → NovelAI → Settings → Connection:

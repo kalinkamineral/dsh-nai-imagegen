@@ -13,6 +13,7 @@
  *   Antigravity's `aux_pane` and `global` sidebar entrypoints.
  */
 import http from 'node:http'
+import { CARD_TOOLS, CARD_URI, cardResult } from './card-result.mjs'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
@@ -122,10 +123,11 @@ const mockCtx = {
 upstream.apply(mockCtx)
 
 /** Load built studio HTML and inject the active loopback API base URL + session token. */
-async function buildStudioHtml(origin) {
+async function buildStudioHtml(origin, uri = STUDIO_URI) {
   try {
     const template = await readFile(STUDIO_BUNDLE_PATH, 'utf8')
     return template
+      .replace('data-nai-view="studio"', uri === CARD_URI ? 'data-nai-view="card"' : 'data-nai-view="studio"')
       .replace(
         'window.__NAI_API_ORIGIN__ = "__NAI_INJECTED_ORIGIN__";',
         `window.__NAI_API_ORIGIN__ = ${JSON.stringify(origin)};`
@@ -318,18 +320,20 @@ function listMcpTools() {
     tools.push({
       name: toolDef.name,
       description: toolDef.description || '',
-      inputSchema: toolDef.parameters || { type: 'object', properties: {} }
+      inputSchema: toolDef.parameters || { type: 'object', properties: {} },
+      ...(CARD_TOOLS.has(toolDef.name) ? { _meta: { ui: { resourceUri: CARD_URI } } } : {})
     })
   }
 
   return tools
 }
 
-function studioResourceDescriptor() {
+function studioResourceDescriptor(uri = STUDIO_URI) {
+  const card = uri === CARD_URI
   return {
-    uri: STUDIO_URI,
-    name: 'NovelAI Studio',
-    description: 'Interactive NovelAI ImageGen Studio panel',
+    uri,
+    name: card ? 'NovelAI result' : 'NovelAI Studio',
+    description: card ? 'Review prompts and browse a generated image batch' : 'Interactive NovelAI ImageGen Studio panel',
     mimeType: 'text/html;profile=mcp-app',
     _meta: {
       ui: {
@@ -384,7 +388,8 @@ async function handleToolCall(name, args) {
       Array.isArray(rendered) && rendered.length > 0
         ? rendered
         : [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
-    return { content }
+    const naiCard = cardResult(name, value)
+    return naiCard ? { content, structuredContent: { naiCard } } : { content }
   } catch (err) {
     return {
       isError: true,
@@ -432,23 +437,23 @@ async function handleRequest(msg) {
         return
       }
       case 'resources/list': {
-        sendResult(id, { resources: [studioResourceDescriptor()] })
+        sendResult(id, { resources: [studioResourceDescriptor(), studioResourceDescriptor(CARD_URI)] })
         return
       }
       case 'resources/read': {
         const uri = params?.uri
-        if (uri !== STUDIO_URI) {
+        if (uri !== STUDIO_URI && uri !== CARD_URI) {
           sendError(id, -32602, `Unknown resource URI: ${uri}`)
           return
         }
-        const html = await buildStudioHtml(apiOrigin)
+        const html = await buildStudioHtml(apiOrigin, uri)
         sendResult(id, {
           contents: [
             {
-              uri: STUDIO_URI,
+              uri,
               mimeType: 'text/html;profile=mcp-app',
               text: html,
-              _meta: studioResourceDescriptor()._meta
+              _meta: studioResourceDescriptor(uri)._meta
             }
           ]
         })

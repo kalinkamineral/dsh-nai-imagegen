@@ -29,8 +29,8 @@ import { defineTool } from './lib/tool.js'
 import { createPool, fingerprintOf } from './lib/keypool.js'
 import { artistSourceOf, importArtistArchive, loadIndex, readArtistImage, searchArtists } from './lib/artists.js'
 import { importAnyLibrary } from './lib/library-import.js'
-import { captionPage } from './lib/caption.js'
-import { maybeParseImageBlock, parseImageBlock } from './lib/format.js'
+import { captionPage, MAX_CHARACTERS } from './lib/caption.js'
+import { maybeParseImageBlock, parseImageBlock, stripReasoning } from './lib/format.js'
 import { looksLikeAnyPage, looksLikeComicPage, maybeParseComicPage, parseComicPage } from './lib/comic.js'
 import { RECIPE_GROUPS, describeRecipe, normalizeRecipe, recipeFragments } from './lib/recipe.js'
 import { formatDoctor, runDoctor } from './lib/doctor.js'
@@ -253,11 +253,11 @@ function formatRenderFileLine(file, index) {
 
 /** Build the inline Markdown block, preferring compressed JPG previews to avoid chat/memory bloat. */
 function formatInlineDisplayBlock(files) {
-  const hasPreview = files.some((f) => Boolean(f.previewFile))
-  const label = hasPreview
-    ? '在回复里内联显示（已自动压缩为轻量 JPG 预览以加快渲染并大幅降低内存占用；如需视觉检查请优先读取预览 JPG，无损原图 PNG 已保留在上方路径）：'
-    : '在回复里内联显示：'
-  return [label, files.map((file) => `![生成图片](${file.previewFile || file.file})`).join('\n')].join('\n')
+  return files.map((file) => {
+    // The basename survives DSH attachment URL rewriting. No absolute path in alt text.
+    const alt = RENDER_NAME.test(file.name) ? '生成图片 · NAI ' + file.name : '生成图片'
+    return '!' + '[' + alt + '](<' + (file.previewFile || file.file).replace(/\\/g, '/') + '>)'
+  }).join('\n')
 }
 
 function previewOptionsOf(config) {
@@ -728,6 +728,16 @@ function trackRenderProgress(requestId) {
   return { entry, onProgress, finish }
 }
 
+// Mark queued only once the job enters the pool. Do not regress a batch to
+// 'generating' if another variant has already started downloading.
+function queueProgress(progress) {
+  if (!progress?.id) return {}
+  progress.status = 'queued'
+  return { onDispatch() {
+    if (progress.status === 'queued') progress.status = 'generating'
+  } }
+}
+
 /**
  * The vibe references of one tool call, as `[{ file, info, strength }]`.
  *
@@ -754,6 +764,8 @@ function vibeList(args) {
 }
 
 async function renderLogged(kind, options) {
+  // Strip non-caption sections before the raw input can reach logs or the sidecar.
+  if (typeof options.prompt === 'string') options = { ...options, prompt: stripReasoning(options.prompt) }
   const started = Date.now()
   const trace = {}
   // Every render gets TTFB/bytes in the log, panel or tool: when a render is kept
@@ -1286,13 +1298,15 @@ async function renderOne(payload, token, signal) {
     }
     return result
   }
+  const { onDispatch, ...params } = payload
+  onDispatch?.()
   const images = await generate({
     baseUrl: config.baseUrl,
     connectTimeoutMs: config.connectTimeoutMs,
     token,
     proxy,
     signal,
-    ...payload
+    ...params
   })
   return images[0]
 }
@@ -1544,6 +1558,22 @@ async function resolveVibes(options, config, sourceDir) {
   return out
 }
 
+/** Match a whole, contiguous artist fragment, never a partial tag or a character's own tags. */
+function missingFragment(fragment, text) {
+  const key = (value) => String(value ?? '').split(',').map((tag) => tag.trim()).filter(Boolean).join(',')
+  const part = key(fragment)
+  return !part || `,${key(text)},`.includes(`,${part},`) ? '' : fragment.trim()
+}
+
+/** Compare quality tags without changing any hand-written weights or repetitions. */
+function missingQuality(on, text) {
+  if (!on) return ''
+  const present = new Set(
+    text.toLowerCase().split(',').map((tag) => tag.trim().replace(/^[\[{]+|[\]}]+$/g, '').replace(/^-?[\d.]+::|::$/g, '').trim())
+  )
+  return qualityTagText(on).split(', ').filter((tag) => !present.has(tag)).join(', ')
+}
+
 async function renderNow(options) {
   if (options.exact !== null && typeof options.exact === 'object') return replayNow(options)
   const config = await load()
@@ -1689,12 +1719,12 @@ async function renderNow(options) {
   // no artist at all, and an absent field keeps the stored one.
   const artist = artistForCall(storedArtist, options.artistOverride)
   const styleName = artist?.name ?? null
-  const artistPrefix = artist === null ? '' : String(artist.positivePrompt ?? '').trim()
-  const artistSuffix = artist === null ? '' : String(artist.positiveSuffix ?? '').trim()
+  const scene = page?.sceneCaption ?? prompt
+  const artistPrefix = missingFragment(artist?.positivePrompt, scene)
+  const artistSuffix = missingFragment(artist?.positiveSuffix, `${artistPrefix}, ${scene}`)
+  const artistNegative = missingFragment(artist?.negativePrompt, `${negativePrompt}, ${page?.sceneNegative ?? ''}`)
   const styledPrompt = [artistPrefix, prompt, artistSuffix].filter((text) => String(text ?? '').trim() !== '').join(', ')
-  if (artist !== null && artist.negativePrompt !== '') {
-    negativePrompt = negativePrompt === '' ? artist.negativePrompt : `${artist.negativePrompt}, ${negativePrompt}`
-  }
+  if (artistNegative !== '') negativePrompt = [artistNegative, negativePrompt].filter(Boolean).join(', ')
 
   // UC 预设的正文由**客户端**拼进负向，服务端不看 `ucPreset` 字段
   // （证据与出处见 lib/uc-presets.js 的文件头）。
@@ -1758,17 +1788,9 @@ async function renderNow(options) {
   const transparentText = transparentOn && !/\btransparent background\b/i.test(finalPrompt) ? 'transparent background' : ''
   const headedPrompt = [headerText, transparentText, finalPrompt].filter((text) => text !== '').join(', ')
 
-  // 官方质量词：**追加到末尾**，与官方桌面端 `[prompt, quality].join(', ')` 一致。
-  //
-  // 默认关（`settings.qualityToggle` 缺省 false）。开启的代价要清楚：画师串里常自带
-  // `masterpiece, best quality, very aesthetic`，叠加会重复，所以这里**不去重** ——
-  // 去重会改写用户画师串的语义，那是更坏的选择。正文见 lib/quality-tags.js。
-  //
-  // 位置在 header 与配方之后：它们都要求靠前占权重，质量词是收尾微调。
-  // 按次覆盖：`options.qualityToggle` 优先，其次模式有效值。若只读 settings，
-  // nai_generate 的 `quality_toggle` 参数就会被静默忽略 —— 与 ucPreset 同一个坑。
+  // 只补场景和画师串里缺少的质量词；不改写手动权重，不让角色词影响全图。
   const qualityOn = options.qualityToggle === undefined ? settings.qualityToggle === true : options.qualityToggle === true
-  const qualityText = qualityTagText(qualityOn)
+  const qualityText = missingQuality(qualityOn, [headerText, recipePositive, artistPrefix, scene, artistSuffix].join(', '))
   const promptedText = qualityText === '' ? headedPrompt : `${headedPrompt}, ${qualityText}`
 
   const activePool = poolFor(config)
@@ -1884,6 +1906,7 @@ async function renderNow(options) {
           const total = allKnown ? sampleProgress.reduce((sum, row) => sum + row.total, 0) : null
           options.onProgress({ received, total, headers: info?.headers === true })
         }
+  const dispatch = queueProgress(options.progress)
   const settled = await Promise.allSettled(
     Array.from({ length: nSamples }, (_, index) => {
       const perJobProgress = makeSampleProgress(index)
@@ -1891,6 +1914,7 @@ async function renderNow(options) {
         {
           ...job,
           ...(index > 0 ? { seed: null } : {}),
+          ...dispatch,
           ...(perJobProgress ? { onProgress: perJobProgress } : {})
         },
         { signal: options.signal }
@@ -1946,6 +1970,8 @@ async function renderNow(options) {
     // Enough to load the render back into the workbench: the text as written,
     // the structured caption (before substitution), the toggle, and the artist.
     userPrompt,
+    userNegativePrompt: options.negativePrompt ?? settings.negativePrompt ?? '',
+    qualityToggle: qualityOn,
     ...(structured === null ? {} : { caption: options.caption }),
     replaceCharacterKeywords: replaceKeywords,
     ...(replacedCharacters.length > 0 ? { replacedCharacters } : {}),
@@ -2015,9 +2041,9 @@ async function renderNow(options) {
         ? null
         : {
             name: styleName,
-            positiveChars: artist.positivePrompt.length,
-            negativeChars: artist.negativePrompt.length,
-            shareOfPositive: styledPrompt.length === 0 ? 0 : Math.round(((artist.positivePrompt.length + 2) / styledPrompt.length) * 100)
+            positiveChars: artistPrefix.length + artistSuffix.length,
+            negativeChars: artistNegative.length,
+            shareOfPositive: styledPrompt.length === 0 ? 0 : Math.round(((artistPrefix.length + artistSuffix.length) / styledPrompt.length) * 100)
           },
     // Surfaced so the tool can report how a page was read and what it noticed.
     block:
@@ -2121,6 +2147,7 @@ async function replayNow(options) {
           const total = allKnown ? sampleProgress.reduce((sum, row) => sum + row.total, 0) : null
           options.onProgress({ received, total, headers: info?.headers === true })
         }
+  const dispatch = queueProgress(options.progress)
   const settled = await Promise.allSettled(
     Array.from({ length: nSamples }, (_, index) => {
       const perJobProgress = makeSampleProgress(index)
@@ -2128,6 +2155,7 @@ async function replayNow(options) {
         {
           ...job,
           ...(index > 0 ? { seed: null } : {}),
+          ...dispatch,
           ...(perJobProgress ? { onProgress: perJobProgress } : {})
         },
         { signal: options.signal }
@@ -2734,6 +2762,25 @@ export function applyWriterResult(state, result) {
   }
 }
 
+/** The tool validator checks the array type, not its contents. Reject malformed
+ * rows before spending a render; never silently discard a requested position. */
+function toolCaption({ prompt, characters }) {
+  if (!characters?.length) return undefined
+  if (looksLikeAnyPage(prompt)) throw new Error('characters 只与纯场景 prompt 搭配；完整块已包含角色。')
+  if (characters.length > MAX_CHARACTERS) throw new Error(`characters 最多 ${MAX_CHARACTERS} 个`)
+  const rows = characters.map((row, i) => {
+    if (typeof row?.positive !== 'string' || !row.positive.trim() || typeof (row.negative ?? '') !== 'string') {
+      throw new Error(`characters[${i}] 需要非空 positive；negative 应为字符串`)
+    }
+    const { positive, negative, center } = row
+    if (center != null && ![center.x, center.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) {
+      throw new Error(`characters[${i}].center 需要 0~1 的 x、y`)
+    }
+    return { positive, negative: negative ?? '', ...(center == null ? {} : { center: { x: center.x, y: center.y } }) }
+  })
+  return { base: stripReasoning(prompt), characters: rows }
+}
+
 /**
  * Mount the tools and the HTTP API.
  * @param ctx - the host plugin context.
@@ -2744,16 +2791,30 @@ export function apply(ctx) {
     defineTool({
       name: 'nai_generate',
       description:
-        'Render an image with NovelAI. The lossless PNG is written to the configured output directory and a lightweight compressed JPEG preview is generated alongside it. Always embed (and visually inspect, if needed) the returned JPEG preview path in Markdown (`![描述](预览JPG路径)`) to keep rendering fast and conversation memory low, while keeping the lossless PNG path available for saving or `nai_read_image`. ' +
-        'The prompt is either Danbooru-style tags — weights use `N::tag::` — a whole `<image>` block in the 「文生图」 format, or a whole `nai5-comic` page (one JSON object per comic page), each accepted verbatim. ' +
-        'For an `<image>` block the `<image_think>` reasoning is dropped and the `Scene:`/`CharN:`/`UC:` fields are split. For a `nai5-comic` page the panels become the scene, each character appearance gets its own caption and negative, and `center` becomes a real position. ' +
+        'Render with NovelAI. Embed the returned image Markdown verbatim, keeping the NAI filename in alt text for chat controls. Keep multiple images together. Omit file paths, byte counts and technical commentary unless asked. ' +
+        'Pass the entire argument object from `nai_write_prompt`, including negative_prompt and characters. The configured artist and optional quality tags are added automatically; do not copy them into the prompt. ' +
+        'Alternatively pass a complete `<image>` block (Scene/CharN/UC) or `nai5-comic` page as prompt, without separate characters. ' +
         '`n_samples` renders several variants of one prompt, dispatched in parallel across the configured API keys.',
       parameters: {
         prompt: {
           type: 'string',
           required: true,
-          description:
-            'The positive prompt as Danbooru tags (`N::tag::` weights allowed), or a complete `<image>…</image>` block in the 「文生图」 format, which is parsed for you.'
+          description: 'Danbooru tags (`N::tag::` weights allowed), scene only when using characters, or one complete structured block.'
+        },
+        characters: {
+          type: 'array',
+          description: 'Optional separate character captions with their own negatives and normalized positions.',
+          maxItems: MAX_CHARACTERS,
+          items: {
+            type: 'object', additionalProperties: false, required: ['positive'],
+            properties: {
+              positive: { type: 'string' }, negative: { type: 'string' },
+              center: {
+                type: 'object', additionalProperties: false, required: ['x', 'y'],
+                properties: { x: { type: 'number', minimum: 0, maximum: 1 }, y: { type: 'number', minimum: 0, maximum: 1 } }
+              }
+            }
+          }
         },
         negative_prompt: { type: 'string', description: 'Undesired-content prompt. Defaults to the configured one.' },
         width: { type: 'integer', description: 'Pixels; snapped to a multiple of 64. Defaults to the configured width.' },
@@ -2810,6 +2871,7 @@ export function apply(ctx) {
         exec?.signal?.throwIfAborted?.()
         const { files, request, weight, concurrency, artist, block, artistWeight, logId } = await renderLogged('tool:generate', {
           prompt: args.prompt,
+          caption: toolCaption(args),
           negativePrompt: args.negative_prompt,
           width: args.width,
           height: args.height,
@@ -2829,45 +2891,15 @@ export function apply(ctx) {
           // 氛围转移: names stay names here; renderNow reads and encodes them
           // once the model is known.
           ...(vibeList(args).length === 0 ? {} : { vibes: vibeList(args) }),
-          signal: exec.signal
+          signal: exec?.signal
         })
-        const lines = files.map((file, index) => formatRenderFileLine(file, index))
-        const header = [
-          `已渲染 ${files.length} 张 · ${request.width}×${request.height} · ${request.steps} 步 · ${request.model} · 并发 ${concurrency} · 相对消耗 ${weight}`,
-          artist === null
-            ? ''
-            : `画师串「${artist}」+${artistWeight.positiveChars} 字符（占正向 ${artistWeight.shareOfPositive}%）`
-        ]
-          .filter(Boolean)
-          .join(' · ')
+        // Paths, seeds and diagnostics remain available in the structured result.
         const text = [
-          header,
-          // An artist string is a style prefix the size of a whole scene, so say
-          // so loudly when it dominates. Otherwise the render quietly comes back
-          // looking nothing like the prompt and the plugin gets the blame.
-          ...(artistWeight === null || artistWeight.shareOfPositive < 25
-            ? []
-            : [
-                `⚠ 画师串占了正向的 ${artistWeight.shareOfPositive}%（${artistWeight.positiveChars} / ${request.prompt.length} 字符），` +
-                  `负向也并入了 ${artistWeight.negativeChars} 字符。它会明显压过你写的提示词。` +
-                  '要严格按提示词出图：本次调用传 artist_id: -1，或先在侧栏把画师串关掉。'
-              ]),
-          // When the prompt was an `<image>` block, say how it was read: the
-          // structural parts are invisible from the outside, and a note about a
-          // size that came from an orientation word is worth knowing.
-          ...(block === null
-            ? []
-            : [
-                (block.format === 'nai5-comic'
-                  ? `漫画页：${block.panelCount} 格 · 正向 ${block.positiveChars} 字符 · 负向 ${block.negativeChars} 字符 · 定位 ${block.positionMode}`
-                  : `<image> 块：正向 ${block.positiveChars} 字符 · 负向 ${block.negativeChars} 字符 · 尺寸来源 ${block.sizeSource}`) +
-                  (block.characters.length > 0
-                    ? ` · 角色 ${block.characters.map((c) => `${c.label}${(c.centers ?? []).length === 0 ? '' : `@${JSON.stringify(c.centers[0])}`}`).join(' ')}`
-                    : ''),
-                ...block.notes.map((note) => `  · ${note}`)
-              ]),
-          '',
-          ...lines,
+          [`已生成 ${files.length} 张 · ${request.width}×${request.height} · ${request.steps} 步`,
+            artist ? `画师串「${artist}」` : '',
+            block?.characters?.length ? `角色 ${block.characters.length}` : ''
+          ].filter(Boolean).join(' · '),
+          ...(block?.notes ?? []),
           '',
           formatInlineDisplayBlock(files)
         ].join('\n')
@@ -3598,8 +3630,7 @@ export function apply(ctx) {
       name: 'nai_write_prompt',
       description:
         'Turn one natural-language sentence into a structured NovelAI prompt with the model configured in DSH. ' +
-        'Returns the positive prompt, the negative prompt and any matched character tags, flattened into one prompt pair. ' +
-        'Nothing is rendered: hand the positive prompt to `nai_generate` when it looks right. ' +
+        'Nothing is rendered. The final line is a JSON argument object for `nai_generate`. Pass it intact to preserve scene and character negatives, positions and size. ' +
         'Characters mentioned in the sentence are matched against the plugin character library, so their fixed features are written in for you.',
       parameters: {
         natural_language: {
@@ -3625,23 +3656,21 @@ export function apply(ctx) {
           adult: false,
           toolCall: args.tool_call === undefined ? config.writerToolCall === true : args.tool_call === true,
           config,
-          signal: exec.signal
+          signal: exec?.signal
         })
-        const caption = result.caption ?? {}
-        const lines = []
-        if (String(caption.base ?? '').trim() !== '') lines.push(`正向：${caption.base}`)
-        if (String(caption.baseNegative ?? '').trim() !== '') lines.push(`负面：${caption.baseNegative}`)
-        for (const row of Array.isArray(caption.characters) ? caption.characters : []) {
-          const name = String(row?.name ?? '').trim()
-          const positive = String(row?.positive ?? '').trim()
-          if (positive === '') continue
-          lines.push(`角色${name === '' ? '' : ` ${name}`}：${positive}`)
+        const { base, baseNegative, characters } = result.caption
+        const renderArgs = { prompt: base }
+        if (baseNegative) renderArgs.negative_prompt = baseNegative
+        const rows = characters.filter((row) => row.positive.trim())
+        if (rows.length) renderArgs.characters = rows
+        for (const axis of ['width', 'height']) {
+          const value = args[axis] > 0 ? args[axis] : result.size?.[axis]
+          if (value > 0) renderArgs[axis] = value
         }
-        if (String(result.analysis ?? '').trim() !== '') lines.push(`分析：${result.analysis}`)
-        if (result.size && Number(result.size.width) > 0) lines.push(`尺寸：${result.size.width}x${result.size.height}`)
-        if (result.preset?.name) lines.push('')
+        const lines = []
         if (result.preset?.name) lines.push(`预设：${result.preset.name}${result.preset.builtin ? '（内置）' : ''}`)
-        lines.push('（未出图；把正向提示词交给 nai_generate 即可）')
+        if (result.matchedCharacters?.length) lines.push(`匹配角色：${result.matchedCharacters.join('、')}`)
+        lines.push('未出图。需要出图时，将下一行全部参数原样交给 nai_generate：', JSON.stringify(renderArgs))
         return lines.join('\n')
       }
     })
@@ -5083,7 +5112,8 @@ export function apply(ctx) {
         const file = safeJoin(outputDir, url.searchParams.get('name'))
         const meta = await readSidecar(file)
         if (meta === null) return sendJson(res, 404, { error: '这张图没有参数记录' })
-        return sendJson(res, 200, meta)
+        const folderId = (await loadGalleryFolders()).items[basename(file)] ?? ''
+        return sendJson(res, 200, { ...meta, folderId })
       }
 
       // -------------------------------------------------------- director tools --

@@ -1,32 +1,16 @@
-/**
- * Transcript code-block scanner: injects a one-click render button below
- * NovelAI-looking prompt blocks and enforces session auto-render caps.
- */
-const { API, api } = require('../api.js')
-const { markImage } = require('./image-menu.js')
+/** Transcript integration. No host nodes are moved or overwritten. */
+const { createCard } = require('./chat-card.js')
+const { parseChatPrompt } = require('./chat-model.js')
+const { historyFor, inlineScanner } = require('./chat-inline.js')
 
 const DONE_ATTR = 'data-nai-imagegen-block'
 const OURS_ATTR = 'data-nai-imagegen-ours'
 const AUTO_RENDER_MAX = 12
-const MAX_GENERATED_CACHE = 200
-
-const generated = new Map()
-const autoDone = new Set()
+const submitted = new WeakSet()
 const decorated = new Map()
-
-let autoAllowance = Number.POSITIVE_INFINITY
+const autoDone = new Set()
 let autoRender = false
 let rescanFn = null
-
-function rememberGenerated(key, files) {
-  if (generated.has(key)) generated.delete(key)
-  generated.set(key, files)
-  while (generated.size > MAX_GENERATED_CACHE) {
-    const oldest = generated.keys().next().value
-    if (oldest === undefined) break
-    generated.delete(oldest)
-  }
-}
 
 function hashOf(text) {
   let hash = 0x811c9dc5
@@ -38,10 +22,28 @@ function hashOf(text) {
 }
 
 function looksLikePrompt(text, language) {
-  if (/^(nai|novelai|prompt)$/i.test(language ?? '')) return true
   const trimmed = String(text ?? '').trim()
-  if (/^[ \t]*<image\b[^>]*>/im.test(trimmed) || /image\s*#{2,}/i.test(trimmed)) return true
-  if (trimmed.length < 24 || trimmed.length > 12000) return false
+  if (!trimmed || trimmed.length > 12000) return false
+  const explicit = /^(nai|novelai|prompt)$/i.test(language ?? '')
+  const plain = !language || /^(text|txt|plaintext|plain|none)$/i.test(language)
+  // Reject tool examples and generic JSON. A complete named comic is a renderable page.
+  if (/^\{\s*"/.test(trimmed)) {
+    if (!explicit && !plain && !/^(json|nai5-comic)$/i.test(language)) return false
+    try {
+      const page = JSON.parse(trimmed)
+      return page.format === 'nai5-comic' && Array.isArray(page.panels) && page.panels.length > 0
+    } catch {
+      return false
+    }
+  }
+  // Wait for the closing delimiter. A streaming fragment or an SVG <image href=…>
+  // is not a request, even if it already contains enough tags to pass the heuristic.
+  if (/^[ \t]*<image\b/i.test(trimmed)) {
+    return (explicit || plain || /^xml$/i.test(language)) && /^<image\s*>\s*\S[\s\S]*<\/image\s*>$/i.test(trimmed)
+  }
+  if (!explicit && !plain) return false
+  if (/^image\s*#{2,}/i.test(trimmed)) return /^image\s*(#{2,})(?!#)\s*[^#\s][\s\S]*\1$/i.test(trimmed)
+  if (/^(?:<|\[\s*["{]|\w+\s*=|\w+\s*\(["']|(?:negative(?:[ _]prompt)?|负面(?:提示词)?|负向(?:提示词)?)\s*[:：])/i.test(trimmed)) return false
   if (
     /(^|\n)\s*(import |export |from '|function |const |let |var |class |def |#include|using |<\?php|SELECT |INSERT |UPDATE |CREATE TABLE|npm |pnpm |git |\$ |PS>|curl |\{\s*")/m.test(
       trimmed
@@ -49,6 +51,8 @@ function looksLikePrompt(text, language) {
   ) {
     return false
   }
+  if (explicit) return true
+  if (trimmed.length < 24 || !trimmed.includes(',')) return false
   const signals = [
     /\b[12]girls?\b/i,
     /\b[12]boys?\b/i,
@@ -66,158 +70,95 @@ function looksLikePrompt(text, language) {
   return hits >= 2
 }
 
-function showFiles(slot, files) {
-  slot.replaceChildren()
-  for (const file of files) {
-    const name = file.name ?? String(file.file ?? '').split(/[\\/]/).pop()
-    if (!name) continue
-    const figure = document.createElement('figure')
-    figure.style.cssText = 'margin:8px 0 0;display:flex;flex-direction:column;gap:4px'
-    const image = document.createElement('img')
-    image.src = `${API}/file?name=${encodeURIComponent(name)}&preview=1`
-    image.alt = 'NovelAI generated image'
-    image.loading = 'lazy'
-    markImage(image, { name, path: typeof file.file === 'string' ? file.file : '', kind: 'render' })
-    image.style.cssText =
-      'max-width:100%;height:auto;border-radius:var(--dsw-radius-md,6px);' +
-      'background:repeating-conic-gradient(#e9e9ee 0% 25%, #f7f7fa 0% 50%) 50% / 16px 16px'
-    const caption = document.createElement('figcaption')
-    caption.style.cssText = 'font-size:11px;color:var(--dsw-alias-label-tertiary,#888)'
-    caption.textContent = [
-      file.model ?? '',
-      file.size ?? '',
-      file.seed === null || file.seed === undefined ? '' : `seed ${file.seed}`
-    ]
-      .filter(Boolean)
-      .join(' · ')
-    figure.append(image, caption)
-    slot.append(figure)
-  }
+function scheduleAuto(record) {
+  if (!autoRender || !record) return
+  const { pre, key, card } = record
+  clearTimeout(record.timer)
+  record.timer = setTimeout(() => {
+    if (!autoRender || pre.isConnected === false || decorated.get(pre) !== record || card.render.disabled) return
+    if (submitted.has(pre) || card.history.items.length || autoDone.has(key) || autoDone.size >= AUTO_RENDER_MAX) return
+    if (pre.closest('[data-role=user], [data-message-role=user], [contenteditable=true]')) return
+    autoDone.add(key)
+    card.render.click()
+  }, 600)
 }
 
-function autoFire(button, key) {
-  if (!autoRender) return false
-  if (generated.has(key)) return false
-  if (autoDone.has(key)) return false
-  if (autoAllowance <= 0) return false
-  if (autoDone.size >= AUTO_RENDER_MAX) return false
-  if (typeof button.click !== 'function') return false
-  autoAllowance -= 1
-  autoDone.add(key)
-  button.click()
-  return true
+function removeBlock(record) {
+  clearTimeout(record.timer)
+  record.card.dispose()
+  record.pre.removeAttribute('data-nai-chat-source')
+  decorated.delete(record.pre)
+  if (![...decorated.values()].some((r) => r.host === record.host)) record.host.removeAttribute(DONE_ATTR)
 }
 
-function decorate(pre, t) {
-  if (pre.closest(`[${OURS_ATTR}]`) !== null) return
+function decorate(pre, t, deferAuto = false) {
+  if (pre.closest('[' + OURS_ATTR + '], .nai-s, .nai-s-viewer, [contenteditable=true]')) return
   const code = pre.querySelector('code') ?? pre
-  const text = String(code.textContent ?? '')
-  const language = (/language-([\w-]+)/.exec(code.className ?? '') ?? [])[1]
-  if (!looksLikePrompt(text, language)) return
+  const text = String(code.textContent ?? '').trim()
+  const language = (/\blanguage-([\w-]+)/i.exec((code.className || '') + ' ' + (pre.className || '')) ?? [])[1]
   const host = pre.parentElement ?? pre
-  const key = hashOf(text.trim())
-
-  const previous = decorated.get(host)
-  if (previous !== undefined) {
-    if (previous.text === text) {
-      autoFire(previous.button, previous.key)
-      return
-    }
-    for (const node of previous.injected) {
-      if (node !== null && typeof node.remove === 'function') node.remove()
-    }
-    decorated.delete(host)
-  } else if (host.getAttribute(DONE_ATTR) === '1') {
-    return
+  const previous = decorated.get(pre)
+  if (previous) {
+    if (previous.text === text && previous.language === language && previous.host === host && previous.card.root.isConnected !== false) return previous
+    removeBlock(previous)
   }
+  if (!looksLikePrompt(text, language)) return
+  const parsed = parseChatPrompt(text)
+  if (!parsed.body.prompt || ((parsed.title || parsed.description) && !looksLikePrompt(parsed.body.prompt, language))) return
+  const key = JSON.stringify(parsed.body)
+  const history = historyFor(pre, key)
+  const record = { pre, host, text, language, key }
+  const card = createCard({ parsed, history, t, onSubmit: () => { submitted.add(pre); clearTimeout(record.timer) } })
+  record.card = card
+  if (typeof pre.after === 'function') pre.after(card.root)
+  else host.append(card.root)
   host.setAttribute(DONE_ATTR, '1')
-
-  const bar = document.createElement('div')
-  bar.setAttribute(OURS_ATTR, '1')
-  bar.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px'
-
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.textContent = t('blockButton')
-  button.style.cssText =
-    'height:24px;padding:0 10px;font-size:12px;cursor:pointer;border-radius:var(--dsw-radius-sm,4px);' +
-    'border:1px solid var(--dsw-alias-border-l1,#d0d0d5);background:transparent;color:inherit'
-  const status = document.createElement('span')
-  status.style.cssText = 'color:var(--dsw-alias-label-tertiary,#888)'
-  const slot = document.createElement('div')
-  slot.setAttribute(OURS_ATTR, '1')
-
-  button.addEventListener('click', async () => {
-    button.disabled = true
-    button.textContent = t('blockWorking')
-    status.textContent = ''
-    try {
-      const body = await api('/generate', { method: 'POST', body: JSON.stringify({ prompt: text.trim() }) })
-      rememberGenerated(key, body.files ?? [])
-      showFiles(slot, body.files ?? [])
-      status.textContent = t('blockDone')
-    } catch (error) {
-      slot.replaceChildren()
-      const failure = document.createElement('div')
-      failure.style.cssText = 'margin-top:6px;font-size:12px;color:#c62828;white-space:pre-wrap'
-      failure.textContent = `${t('blockFailed')}：${error.message}`
-      slot.append(failure)
-    } finally {
-      button.disabled = false
-      button.textContent = t('blockButton')
-    }
-  })
-
-  bar.append(button, status)
-  host.append(bar, slot)
-  decorated.set(host, { button, key, text, injected: [bar, slot] })
-
-  const cached = generated.get(key)
-  if (cached !== undefined) {
-    showFiles(slot, cached)
-    status.textContent = t('blockDone')
-  } else {
-    autoFire(button, key)
-  }
+  pre.setAttribute('data-nai-chat-source', '1')
+  decorated.set(pre, record)
+  if (!deferAuto) scheduleAuto(record)
+  return record
 }
 
 function installCodeButtons(t) {
   if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
-  const scan = (options = {}) => {
-    const nodes = Array.from(document.querySelectorAll('pre'))
-    if (options.autoLastOnly === true) nodes.reverse()
-    autoAllowance = options.autoLastOnly === true ? 1 : Number.POSITIVE_INFINITY
-    for (const pre of nodes) {
-      try {
-        decorate(pre, t)
-      } catch {
-        // One malformed block must not abort the rest of the scan.
-      }
+  const inline = inlineScanner(t)
+  let disposed = false
+  const scan = ({ autoLastOnly = false } = {}) => {
+    if (disposed) return
+    for (const [pre, record] of decorated) if (pre.isConnected === false) removeBlock(record)
+    let last
+    for (const pre of document.querySelectorAll('pre')) {
+      try { last = decorate(pre, t, autoLastOnly) ?? last } catch { /* Leave unrecognised markup untouched. */ }
     }
-    autoAllowance = Number.POSITIVE_INFINITY
+    if (autoLastOnly) scheduleAuto(last)
+    inline.scan()
   }
-  scan()
+  scan({ autoLastOnly: true })
   rescanFn = scan
   let queued = false
-  const observer = new MutationObserver(() => {
-    if (queued) return
+  const observer = new MutationObserver((changes) => {
+    if (queued || disposed) return
+    // Long streaming replies change text every frame. Only rescan for code,
+    // images or removed cards, never for ordinary prose and our own progress.
+    if (changes?.length && !changes.some(({ target, type, addedNodes, removedNodes }) => {
+      const node = target.nodeType === 1 ? target : target.parentElement
+      if (!node || node.closest('[' + OURS_ATTR + '], .nai-s')) return false
+      if (node.closest('pre') || (type === 'attributes' && node.matches('img'))) return true
+      if (type !== 'childList') return false
+      const relevant = 'pre,img,[data-nai-imagegen-ours]'
+      return [...addedNodes, ...removedNodes].some((child) => child.nodeType === 1 &&
+        (child.matches(relevant) || child.querySelector(relevant)))
+    })) return
     queued = true
-    requestAnimationFrame(() => {
-      queued = false
-      scan()
-    })
+    requestAnimationFrame(() => { queued = false; scan() })
   })
-  observer.observe(document.body, { childList: true, subtree: true })
+  observer.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['src', 'alt'] })
   return () => {
+    disposed = true
     rescanFn = null
     observer.disconnect()
-    for (const [host, record] of decorated) {
-      for (const node of record.injected) {
-        if (node !== null && typeof node.remove === 'function') node.remove()
-      }
-      if (typeof host.removeAttribute === 'function') host.removeAttribute(DONE_ATTR)
-    }
-    decorated.clear()
+    inline.dispose()
+    for (const record of decorated.values()) removeBlock(record)
   }
 }
 
@@ -230,6 +171,7 @@ module.exports = {
   getAutoRender: () => autoRender,
   setAutoRender: (value) => {
     autoRender = value === true
+    if (!autoRender) for (const record of decorated.values()) clearTimeout(record.timer)
   },
   rescanBlocks: (options) => {
     if (typeof rescanFn === 'function') rescanFn(options)

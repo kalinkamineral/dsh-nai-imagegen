@@ -22,6 +22,13 @@ git clone https://github.com/kalinkamineral/dsh-nai-imagegen.git "$HOME\.gemini\
 
 随后在 Antigravity 的 **Customizations → Plugins** 中启用 **NovelAI ImageGen**，即可直接使用全部 `nai_*` 工具，并在右侧栏 `+` 菜单或左侧栏打开 **NovelAI Studio** 面板。
 
+## 对话卡片与兼容范围
+
+- 支持 MCP Apps 工具视图的宿主可以在 `nai_write_prompt`、`nai_generate`、`nai_img2img`、`nai_inpaint` 和 `nai_director` 的结果中打开 `ui://nai-imagegen/chat-card.html`。工具原有的文字或 Markdown 回执仍保留。写词只展示草稿，收到工具结果不会再次出图。
+- 如果聊天区没有显示内联卡片，打开 **NovelAI Studio → 出图 → 对话卡片**，粘贴 `nai` 提示词、写词工具的完整返回或末行 JSON，再点「预览卡片」。点「打开最近一组」可加载当前图库最近一次生成的作品。两种操作均不调用生图接口。
+- 卡片支持正负面、角色位置、画师串、画幅、张数、缩略图历史、收藏和保存原图。只有普通文生图提供「再来一张」，避免忽略参考图、蒙版或精确复现参数。卡片历史仅存在当前页面内存中，原图保存在图库。
+- 反重力的 Studio 在独立 iframe 中运行，不能像 DSH 那样把聊天正文中的普通代码块自动替换成按钮；因此这里隐藏了只适用于 DSH 的代码块扫描和自动出图开关。是否直接展示工具卡片由宿主决定。
+
 ## 数据目录与持久化
 
 `mcp_config.json` 默认传入 `"NAI_PLUGIN_DATA_HOME": "${PLUGIN_DATA}"`，将数据持久化保存在 Antigravity 官方托管的插件数据目录中（插件升级或重装不丢配置与图库）。整体优先级为：

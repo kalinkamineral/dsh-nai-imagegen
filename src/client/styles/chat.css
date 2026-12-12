@@ -1,0 +1,105 @@
+/* Transcript surfaces use the host palette, never .nai-s's full-height shell. */
+[data-nai-chat-source="1"] { display:none !important }
+.nai-chat-card {
+  --nc-ink:var(--dsw-alias-label-primary,#0f1115);
+  --nc-sub:var(--dsw-alias-label-secondary,#555c64);
+  --nc-paper:var(--dsw-alias-bg-layer-1,#fff);
+  --nc-wash:var(--dsw-alias-bg-module-platform,#f5f6f7);
+  --nc-line:var(--dsw-alias-border-l2,color-mix(in srgb,var(--nc-ink) 15%,transparent));
+  --nc-radius:var(--dsw-radius-sm,8px);
+  --nc-mono:var(--dsw-font-markdown-code-font-family,Consolas,monospace);
+  container:nai-chat / inline-size;
+  display:block;position:relative;isolation:isolate;box-sizing:border-box;
+  width:100%;max-width:640px;min-width:0;margin:12px 0;padding:0;
+  background:var(--nc-paper);color:var(--nc-ink);border:1px solid var(--nc-line);
+  border-radius:var(--dsw-radius-md,12px);overflow:hidden;
+  font:13px/1.5 system-ui,'Microsoft YaHei',sans-serif;white-space:normal;text-align:start;
+  overflow-wrap:anywhere;letter-spacing:normal;user-select:text;
+}
+.nai-chat-card *, .nai-chat-card *::before { box-sizing:border-box }
+.nai-chat-card [hidden], .nai-chat-card :is(.nai-chat-footer,.nai-chat-options-area,.nai-chat-tools):empty { display:none !important }
+.nai-chat-card ::selection { background:color-mix(in srgb,var(--nc-ink) 20%,transparent) }
+.nai-chat-heading,.nai-chat-actions,.nai-chat-tools,.nai-chat-more,.nai-chat-progress,.nai-chat-film,.nai-chat-status {
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;
+}
+.nai-chat-heading { padding-top:12px;padding-bottom:4px;justify-content:space-between }
+.nai-chat-card .nai-chat-title { color:inherit;font:600 14px/1.4 system-ui,sans-serif;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis }
+.nai-chat-info,.nai-chat-count,.nai-chat-facts,.nai-chat-elapsed { color:var(--nc-sub);font-size:12px;font-variant-numeric:tabular-nums }
+.nai-chat-info { white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0 }
+.nai-chat-description { padding:0 12px;color:var(--nc-sub);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden }
+.nai-chat-tools { justify-content:space-between;padding-bottom:12px }
+.nai-chat-card :is(button,a.nai-chat-button) {
+  display:inline-flex;align-items:center;justify-content:center;flex:none;gap:4px;min-height:32px;
+  margin:0;padding:4px 12px;border:1px solid var(--nc-line);border-radius:var(--nc-radius);
+  color:var(--nc-ink);background:var(--nc-paper);font:500 12.5px/1.4 system-ui,sans-serif;
+  text-decoration:none;white-space:nowrap;cursor:pointer;transition:background .12s ease,border-color .12s ease;
+}
+.nai-chat-card :is(button,a.nai-chat-button):hover:not(:disabled) { background:var(--nc-wash);border-color:var(--nc-sub) }
+.nai-chat-card :is(button,a,summary,select,textarea):focus-visible { outline:2px solid var(--nc-ink);outline-offset:-2px }
+.nai-chat-card button:disabled { opacity:.55;cursor:default }
+.nai-chat-card button.nai-chat-primary { color:var(--nc-paper);background:var(--nc-ink);border-color:var(--nc-ink);font-weight:600 }
+.nai-chat-card button.nai-chat-primary:hover:not(:disabled) { background:color-mix(in srgb,var(--nc-ink) 86%,var(--nc-paper)) }
+.nai-chat-card button.nai-chat-primary:focus-visible { outline-color:var(--nc-paper);outline-offset:-4px }
+.nai-chat-card button.nai-chat-link { border-color:transparent;background:transparent;color:var(--nc-sub);padding-inline:4px }
+.nai-chat-card .nai-chat-button[aria-pressed=true] { border-color:var(--nc-ink);background:var(--nc-wash) }
+.nai-chat-card button.nai-chat-link[aria-expanded]::after { content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-1px) rotate(45deg);margin:0 4px }
+.nai-chat-card button.nai-chat-link[aria-expanded=true]::after { transform:translateY(1px) rotate(225deg) }
+.nai-chat-editor { display:grid;gap:8px;padding:0 12px 12px }
+.nai-chat-pair { position:relative;min-width:0 }
+.nai-chat-pair > button { position:absolute;inset-block-start:-4px;inset-inline-end:0 }
+.nai-chat-field { display:grid;gap:4px;min-width:0;color:var(--nc-sub);font-size:12px }
+.nai-chat-pair .nai-chat-field>span { padding-inline-end:88px;min-height:24px;line-height:24px }
+.nai-chat-card :is(.nai-chat-input,.nai-chat-select) {
+  display:block;width:100%;min-width:0;max-width:100%;padding:8px;min-height:32px;
+  color:var(--nc-ink);background:var(--nc-wash);border:1px solid var(--nc-line);border-radius:var(--nc-radius);
+  font:inherit;caret-color:var(--nc-ink);scrollbar-width:thin;
+}
+.nai-chat-card .nai-chat-input,.nai-chat-raw { font:12px/1.6 var(--nc-mono);white-space:pre-wrap;resize:vertical;max-height:300px;overflow:auto }
+.nai-chat-options { display:grid;grid-template-columns:minmax(0,1fr) 120px 72px;gap:8px }
+.nai-chat-footer > button.nai-chat-primary { margin:0 12px 12px auto;display:flex }
+.nai-chat-status { color:var(--nc-sub);padding-top:0;font-size:12px }
+.nai-chat-status[data-error=true] { color:var(--nc-ink) }
+.nai-chat-progress { background:var(--nc-wash);margin-top:8px;justify-content:space-between }
+.nai-chat-meter { flex:1 1 60px;min-width:40px;height:6px;max-width:100%;accent-color:var(--nc-ink) }
+/* Contact sheet for the latest batch; the separate strip keeps previous draws accessible. */
+.nai-chat-stage { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;background:var(--nc-wash) }
+.nai-chat-stage[data-count="1"] { grid-template-columns:minmax(0,1fr) }
+.nai-chat-card button.nai-chat-tile { min-width:0;width:100%;padding:0;border:0;border-radius:0;background:transparent;overflow:hidden;cursor:zoom-in }
+.nai-chat-card .nai-chat-tile:focus-visible { outline-offset:-4px }
+.nai-chat-card img.nai-chat-photo { display:block;width:100%;max-width:100%;height:auto;max-height:min(65dvh,640px);margin:0;object-fit:contain;cursor:zoom-in;border-radius:0;box-shadow:none }
+.nai-chat-stage:not([data-count="1"]) img.nai-chat-photo { max-height:min(46dvh,420px) }
+.nai-chat-stage[data-count="4"] img.nai-chat-photo { max-height:min(34dvh,328px) }
+.nai-chat-stage:not([data-count="1"]) .nai-chat-tile[data-selected=true] { outline:2px solid var(--nc-ink);outline-offset:-2px }
+.nai-chat-stage[data-count="3"] .nai-chat-tile:first-child { grid-row:span 2 }
+.nai-chat-stage[data-count="3"] .nai-chat-tile:not(:first-child) img.nai-chat-photo { max-height:min(26dvh,224px) }
+.nai-chat-film { padding-bottom:0;flex-wrap:nowrap }
+.nai-chat-strip { display:flex;gap:4px;align-items:center;overflow-x:auto;position:relative;flex:1;min-width:0;scrollbar-width:thin;overscroll-behavior-x:contain }
+.nai-chat-card button.nai-chat-cell { width:42px;height:50px;padding:2px;border-color:transparent;border-radius:6px }
+.nai-chat-card button.nai-chat-cell[aria-pressed=true] { border-color:var(--nc-ink) }
+.nai-chat-card img.nai-chat-thumb { width:100%;height:100%;display:block;object-fit:cover;margin:0;border-radius:4px;cursor:pointer }
+.nai-chat-card button.nai-chat-step { width:28px;min-height:36px;font-size:20px;padding:0;background:transparent;border-color:transparent }
+.nai-chat-count { flex:none;font-family:var(--nc-mono) }
+.nai-chat-actions { padding-block:8px }
+.nai-chat-card .nai-chat-actions button.nai-chat-link { margin-inline-start:auto }
+.nai-chat-more { padding-top:0;gap:4px 8px }
+.nai-chat-card details.nai-chat-params { border:0;border-top:1px solid var(--nc-line);border-radius:0;margin:0;background:transparent;padding:0 12px 4px }
+.nai-chat-params summary { cursor:pointer;color:var(--nc-sub);font-size:12px;line-height:32px }
+.nai-chat-raw { max-height:156px;margin-top:8px;color:var(--nc-ink);resize:none;overflow-wrap:anywhere }
+@container nai-chat (max-width:440px) {
+  .nai-chat-options { grid-template-columns:minmax(0,1fr) 84px }
+  .nai-chat-options>:first-child { grid-column:1/-1 }
+  .nai-chat-stage { grid-template-columns:minmax(0,1fr) }
+  .nai-chat-card button.nai-chat-tile[data-selected=false] { display:none }
+  .nai-chat-card .nai-chat-stage[data-count] .nai-chat-tile img.nai-chat-photo { max-height:60dvh }
+  .nai-chat-stage:not([data-count="1"]) .nai-chat-tile[data-selected=true] { outline:none }
+  .nai-chat-actions { gap:4px;justify-content:space-between }
+  .nai-chat-card .nai-chat-actions :is(button,a.nai-chat-button) { padding-inline:6px;min-height:36px;font-size:12px }
+  .nai-chat-film { gap:4px;padding-inline:8px }
+}
+@container nai-chat (max-width:380px) {
+  .nai-chat-actions { display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px }
+  .nai-chat-card .nai-chat-actions :is(button,a.nai-chat-button) { grid-column:span 2;min-width:0;padding-inline:4px }
+  .nai-chat-card .nai-chat-actions button.nai-chat-link { margin-inline-start:0 }
+  .nai-chat-actions:has(:nth-child(5))>:nth-child(-n+2) { grid-column:span 3 !important }
+}
+@media (prefers-reduced-motion: reduce) { .nai-chat-card * { transition:none !important } }

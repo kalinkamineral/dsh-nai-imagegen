@@ -9,6 +9,7 @@
  * Run with `npm run verify` (or `node tests/verify.mjs`). Exit code 1 on the
  * first failing group; every passing check prints `ok`.
  */
+import './test-home.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -47,6 +48,9 @@ import {
 import vm from 'node:vm'
 import { isWithin, resolveWithin } from '../lib/util.js'
 import { buildIndex as buildArtistIndex, extractStyleTags, extractTopArtists, normalizeNameKey, normalizePromptKey } from '../lib/artists.js'
+
+// Abort before any write, even if a future defaults change bypasses test-home.
+assert.ok(isWithin(process.env.DSH_HOME, configDefaults().libraryDir), 'test indexes must stay in the temporary home')
 
 let passed = 0
 const failures = []
@@ -2052,7 +2056,8 @@ await check('client.js smoke test: module loads, codeButtons toggles cleanly, do
   assert.equal(parsed.weighted, 2)
 
   assert.equal(mod.isOurOutput({ src: 'https://example.com/banner.png', naturalWidth: 1024, naturalHeight: 768 }), false)
-  assert.equal(mod.isOurOutput({ src: '/attachments/v1/objects/abc', naturalWidth: 832, naturalHeight: 1216 }), true)
+  assert.equal(mod.isOurOutput({ src: '/attachments/v1/objects/abc', naturalWidth: 832, naturalHeight: 1216 }), false)
+  assert.equal(mod.isOurOutput({ src: '/attachments/v1/objects/abc', getAttribute: (key) => key === 'alt' ? '生成图片 · NAI 2026-03-19T13-25-40-555Z-2.png' : null }), true)
   assert.equal(mod.isOurOutput({ src: '/nai-imagegen/api/file?name=a.png', naturalWidth: 32, naturalHeight: 32 }), true)
 })
 
@@ -2310,6 +2315,21 @@ await check('market import normalizes colon keys, single-segment keys, and world
     ]
   })
   assert.equal(badProblems.length, 2)
+})
+
+await check('smart import merges distinct books and concurrent tag catalogs without silently dropping collisions', async () => {
+  const { importAnyLibrary } = await import('../lib/library-import.js')
+  const { importMarket, loadMarket } = await import('../lib/market.js')
+  const catalog = (id) => ({ kind: 'tag', libraries: [{ id, name: id }], entries: [{ libraryId: id, id: '1', key: 'demo', value: id }] })
+  await importMarket(catalog('original'))
+  const book = (name, content) => importAnyLibrary({ payload: { entries: { 0: { uid: 0, comment: 'cover', content } } }, filename: name + '.json', syncIndex: false })
+  await Promise.all([book('a', 'sun'), book('b', 'sky'), importAnyLibrary({ payload: catalog('new'), syncIndex: false })])
+  const added = await book('b', 'cloud')
+  assert.equal(added.count, 1)
+  assert.equal(added.total, 4)
+  const { catalog: merged } = await loadMarket()
+  assert.deepEqual(merged.entries.map((entry) => entry.value).sort(), ['cloud', 'new', 'original', 'sun'])
+  assert.equal(new Set(merged.entries.map((entry) => entry.id)).size, 4)
 })
 
 await check('library rebuildIndex recognises kind=tag and kind=character envelopes and skips JSON arrays', async () => {
@@ -2919,7 +2939,17 @@ await check('Antigravity MCP server & Studio bundle enforce per-session loopback
     assert.ok(openTool)
     assert.equal(openTool._meta?.ui?.resourceUri, 'ui://nai-imagegen/studio.html')
     assert.equal(openTool._meta?.['com.google.antigravity/ui']?.entrypoints?.length, 2)
-
+    const cardUri = 'ui://nai-imagegen/chat-card.html'
+    const listed = await rpc('resources/list')
+    assert.deepEqual(listed.resources.map((resource) => resource.uri), [openTool._meta.ui.resourceUri, cardUri])
+    for (const name of ['nai_write_prompt', 'nai_generate', 'nai_img2img', 'nai_inpaint', 'nai_director']) {
+      assert.equal(listRes.tools.find((tool) => tool.name === name)?._meta?.ui?.resourceUri, cardUri)
+    }
+    assert.equal(listRes.tools.find((tool) => tool.name === 'nai_config')._meta, undefined)
+    const card = (await rpc('resources/read', { uri: cardUri })).contents[0]
+    assert.equal(card.uri, cardUri)
+    assert.ok(card.text.includes('data-nai-view="card"'))
+    assert.ok(card.text.includes('.nai-chat-stage') && card.text.includes('nai-ag-cards'))
     const readRes = await rpc('resources/read', { uri: 'ui://nai-imagegen/studio.html' })
     const content = readRes.contents?.[0]
     assert.equal(content?.mimeType, 'text/html;profile=mcp-app')

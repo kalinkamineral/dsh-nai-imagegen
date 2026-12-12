@@ -18,18 +18,23 @@ function nameFromSrc(image) {
   }
 }
 
+const RENDER_NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(?:-\d+)?\.png$/
+function inlineName(image) {
+  const alt = String(image.getAttribute?.('alt') || '')
+  const marker = /^生成图片 · NAI (\S+)$/.exec(alt)?.[1]
+  const src = String(image.getAttribute?.('src') || image.src || '')
+  if (/^(?:https?:)?\/\//i.test(src) && !src.startsWith(`${globalThis.location?.origin}/`)) return ''
+  if (marker && RENDER_NAME.test(marker)) return marker
+  let path
+  try { path = decodeURIComponent(src) } catch { return '' }
+  const gallery = /\/nai-imagegen\/api\/file\?.*?\bname=([^&#]+)/i.exec(path)?.[1]
+  if (gallery && RENDER_NAME.test(gallery)) return gallery
+  const name = path.split(/[\\/]/).pop().split(/[?#]/)[0].replace(/\.jpe?g$/i, '.png')
+  return RENDER_NAME.test(name) && (alt === GENERATED_ALT || /[\\/]previews[\\/]|_out[\\/]nai[\\/]/i.test(path)) ? name : ''
+}
 function isOurOutput(image) {
   const src = String(image?.getAttribute?.('src') ?? image?.src ?? '')
-  const alt = String(image?.getAttribute?.('alt') ?? '')
-  if (alt === GENERATED_ALT) return true
-  if (/_out[\\/]nai[\\/]|[\\/]nai-imagegen[\\/]/i.test(src)) return true
-  if (/^nai-\d{8}-\d{6}/i.test(nameFromSrc(image))) return true
-  if (/\/attachments\/v1\/objects\//i.test(src)) {
-    const width = Number(image?.naturalWidth ?? image?.width ?? 0)
-    const height = Number(image?.naturalHeight ?? image?.height ?? 0)
-    return width >= 256 && height >= 256
-  }
-  return false
+  return Boolean(inlineName(image)) || /^\/nai-imagegen\/api\/file\?/.test(src)
 }
 
 function markImage(image, info = {}) {
@@ -209,6 +214,8 @@ function installImageMenu(t) {
 module.exports = {
   IMG_ATTR,
   GENERATED_ALT,
+  RENDER_NAME,
+  inlineName,
   isOurOutput,
   nameFromSrc,
   markImage,

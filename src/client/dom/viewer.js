@@ -328,8 +328,8 @@ function openWbViewer(options) {
     prev.disabled = index === 0
     next.disabled = index === entries.length - 1
     copy.hidden = !gallery
-    load.hidden = !gallery
-    edit.hidden = !gallery
+    load.hidden = !gallery || typeof options.onLoad !== 'function'
+    edit.hidden = !gallery || typeof options.onEdit !== 'function'
     if (cover) cover.hidden = !gallery
     if (remove) remove.hidden = !gallery
     setZoom(1)
@@ -406,6 +406,7 @@ function openWbViewer(options) {
     const done = () => {
       root.remove()
       if (opener && typeof opener.focus === 'function') opener.focus()
+      if (entries[index]) options.onSelect?.(entries[index].name)
     }
     setTimeout(done, 130)
   }

@@ -20,6 +20,9 @@ const {
   setAutoRender
 } = require('./dom/code-blocks.js')
 const { installImageMenu, isOurOutput, markImage } = require('./dom/image-menu.js')
+const { setChatDefaults, parseChatPrompt, appendBatch } = require('./dom/chat-model.js')
+const { createCard } = require('./dom/chat-card.js')
+const { RENDER_NAME } = require('./dom/image-menu.js')
 const { adjustSelectionWeight, parsePromptTokens } = require('./utils/prompt-weights.js')
 
 const SIDE_TAB_ID = 'dsh-nai-imagegen/quick'
@@ -104,7 +107,9 @@ function apply(ctx) {
     let disposed = false
     api('/status')
       .then((status) => {
-        if (!disposed) blockButtonsState.set(status.codeButtons === true)
+        if (disposed) return
+        setChatDefaults(status)
+        blockButtonsState.set(status.codeButtons === true)
       })
       .catch(() => {})
     return () => {
@@ -140,6 +145,7 @@ module.exports = {
   apply,
   inject,
   NaiPanel,
+  studioCards: { createCard, appendBatch, parseChatPrompt, setChatDefaults, renderName: RENDER_NAME, api },
   PanelIcon,
   looksLikePrompt,
   hashOf,

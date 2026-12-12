@@ -6,6 +6,7 @@ const h = React.createElement
 const { API, FORM_FIELDS, HEAVY_UNITS, MODEL_FALLBACK, MODELS, SAMPLERS, api, blockButtonsState } = require('./api.js')
 const { IMG_ATTR, copyTextToClipboard } = require('./dom/image-menu.js')
 const { getAutoRender, rescanBlocks, setAutoRender } = require('./dom/code-blocks.js')
+const { registerPanel, sendToPanel, setChatDefaults } = require('./dom/chat-model.js')
 const { openWbViewer } = require('./dom/viewer.js')
 const { WB_MAX_CHARACTERS, formatBytes, fmtCount, fmtDuration, readWbDraft, wbCellOf, wbCellPoint, wbLogTime, wbPromptTags, wbRowKey, writeWbDraft } = require('./utils/workbench.js')
 const { adjustSelectionWeight } = require('./utils/prompt-weights.js')
@@ -16,12 +17,15 @@ const { VirtualGrid } = require('./components/virtual-grid.js')
 const { SourcePickerModal, GalleryPickerModal } = require('./components/picker-modals.js')
 const { CompareSlider } = require('./components/compare-slider.js')
 const { PromptTokenBar } = require('./components/prompt-tools.js')
+const { LocalTagMarket } = require('./components/tag-market.js')
+const { matchTag, toggleCaptionTag } = require('./utils/caption-tags.js')
+const { ArtistExtract } = require('./components/artist-extract.js')
 const { SessionTimeline } = require('./components/session-timeline.js')
 const { GalleryInspector } = require('./components/gallery-inspector.js')
 const { FolderBar, CollectionPickerModal } = require('./components/folder-bar.js')
 const { PreciseRefCard } = require('./components/precise-ref.js')
 const { AspectRatioPicker } = require('./components/aspect-picker.js')
-const { QuotaGauge, QuotaList } = require('./components/quota-gauge.js')
+const { QuotaGauge, QuotaList, QuotaStatus } = require('./components/quota-gauge.js')
 const { ArtistGallery } = require('./components/artist-gallery.js')
 const { AboutTab } = require('./tabs/about.js')
 
@@ -175,6 +179,7 @@ function NaiPanel(props) {
   const [pngMeta, setPngMeta] = React.useState(null)
   /** The record read by 「读图参数」, shown in its own block — never typed into the prompt box on its own. */
   const [pngRead, setPngRead] = React.useState(null)
+  const readSeq = React.useRef(0)
   const pngFileInput = React.useRef(null)
   const [pickedRefs, setPickedRefs] = React.useState(() => (Array.isArray(draft0.pickedRefs) ? draft0.pickedRefs : []))
   const [pickedChars, setPickedChars] = React.useState(() => (Array.isArray(draft0.pickedChars) ? draft0.pickedChars : []))
@@ -242,6 +247,11 @@ function NaiPanel(props) {
   const [marketQuery, setMarketQuery] = React.useState('')
   const marketImportInput = React.useRef(null)
   const capFocus = React.useRef({ field: 'base', start: null, end: null })
+  const [capTarget, setCapTarget] = React.useState('base')
+  const selectCaption = (field) => {
+    capFocus.current = { field, start: null, end: null }
+    setCapTarget(field)
+  }
   const [artistText, setArtistText] = React.useState(() =>
     draft0.artistText && typeof draft0.artistText === 'object' ? draft0.artistText : null
   )
@@ -520,11 +530,12 @@ function NaiPanel(props) {
    */
   const onPickFile = () => fileInput.current?.click()
 
-  const onFileChosen = async (event) => {
+  const onFileChosen = (event) => {
     const file = event.target.files?.[0]
-    // Reset first: picking the same file twice must fire again.
     event.target.value = ''
-    if (!file) return
+    if (file) return uploadSourceFile(file)
+  }
+  const uploadSourceFile = async (file) => {
     setBusy('upload')
     setError('')
     setNotice('')
@@ -1189,7 +1200,10 @@ function NaiPanel(props) {
   // forces a pass, so prompts already on screen render rather than waiting
   // for the transcript to change.
   React.useEffect(() => {
-    const wanted = status?.autoGenerate === true
+    if (!status) return
+    setChatDefaults(status)
+    if (props.studio) return
+    const wanted = status.autoGenerate === true
     const turningOn = wanted && !getAutoRender()
     setAutoRender(wanted)
     if (turningOn) rescanBlocks({ autoLastOnly: true })
@@ -1768,24 +1782,34 @@ function NaiPanel(props) {
     }
   }
 
+  // Refreshes can overlap after a render or a key change. Never let a slow
+  // response overwrite the last request or show another account's balance.
+  const balanceRequest = React.useRef(0)
   const loadBalance = React.useCallback(async () => {
+    const seq = ++balanceRequest.current
     setBalanceBusy(true)
     try {
-      setBalance(await api('/balance'))
+      const next = await api('/balance', { cache: 'no-store' })
+      if (seq !== balanceRequest.current) return
+      const rows = Array.isArray(next.keys) ? next.keys : []
+      if (!rows.length) setBalance({ keys: [], error: t('quotaNoKeys') })
+      else if (rows.some((row) => row.ok)) setBalance(next)
+      else setBalance((last) => ({ ...last, error: rows[0].error || t('failed') }))
     } catch (err) {
-      setBalance({ error: routeError(err) })
+      if (seq === balanceRequest.current) setBalance((last) => ({ ...last, error: routeError(err) }))
     } finally {
-      setBalanceBusy(false)
+      if (seq === balanceRequest.current) setBalanceBusy(false)
     }
   }, [])
-  // Once per session, after the credential is known; renders refresh it again.
-  const balanceAsked = React.useRef(false)
+  const balanceAccount = status?.tokenSet || status?.keySummary?.usableKeyCount
+    ? JSON.stringify([status.baseUrl, (status.keys ?? []).filter((row) => row.enabled).map((row) => [row.id, row.fingerprint])])
+    : ''
   React.useEffect(() => {
-    if (!side || balanceAsked.current || status === null) return
-    if (status.tokenSet !== true && Number(status.keySummary?.usableKeyCount ?? 0) === 0) return
-    balanceAsked.current = true
-    loadBalance()
-  }, [side, status])
+    setBalance(null)
+    if (balanceAccount) loadBalance()
+    else setBalanceBusy(false)
+    return () => { balanceRequest.current++ }
+  }, [balanceAccount, loadBalance])
 
   /** Put a character's keyword into the description, so the writer picks its DNA. */
   const insertCharKeyword = (id) => {
@@ -2089,6 +2113,7 @@ function NaiPanel(props) {
   /** Put a caption from the writer, a pasted file or the viewer into the editor. */
   const applyCaption = (caption) => {
     if (caption === null || typeof caption !== 'object') return
+    selectCaption('base')
     setPrompt(String(caption.base ?? ''))
     setBaseNeg(String(caption.baseNegative ?? ''))
     setCharRows(
@@ -2294,6 +2319,7 @@ function NaiPanel(props) {
    */
   const readPngInto = async (file) => {
     if (!file) return
+    const seq = ++readSeq.current
     setBusy('png-read')
     setError('')
     setNotice('')
@@ -2305,8 +2331,10 @@ function NaiPanel(props) {
       })
       const body = JSON.parse((await response.text()) || '{}')
       if (!response.ok || body.ok !== true) throw new Error(body.error || body.reason || `HTTP ${response.status}`)
-      // 只落到「读图参数」这一栏，提示词框保持原样。
+      // Reset the local extraction draft even when two files share a name.
+      if (seq !== readSeq.current) return
       setPngRead({
+        seq,
         ok: body.ok === true,
         name: file.name || 'image.png',
         caption: body.caption ?? { base: '', baseNegative: '', characters: [] },
@@ -2320,11 +2348,10 @@ function NaiPanel(props) {
         replay: body.replay ?? null
       })
       setPngMeta(null)
-      setNotice(t('sidePngLoaded'))
     } catch (err) {
-      setError(err.message)
+      if (seq === readSeq.current) setError(err.message)
     } finally {
-      setBusy('')
+      if (seq === readSeq.current) setBusy('')
     }
   }
 
@@ -2445,7 +2472,10 @@ function NaiPanel(props) {
         ? rows
         : [...rows, { key: wbRowKey(), name: '', positive: '', negative: '', center: null, open: true, ...(row ?? {}) }]
     )
-  const removeRow = (index) => setCharRows((rows) => rows.filter((_, at) => at !== index))
+  const removeRow = (index) => {
+    if (capTarget.startsWith(`row:${charRows[index].key}:`)) selectCaption('base')
+    setCharRows((rows) => rows.filter((_, at) => at !== index))
+  }
   const moveRow = (index, delta) =>
     setCharRows((rows) => {
       const target = index + delta
@@ -2466,6 +2496,7 @@ function NaiPanel(props) {
     }
   }
   const onClearCaption = () => {
+    selectCaption('base')
     setPrompt('')
     setBaseNeg('')
     setCharRows([])
@@ -2688,94 +2719,65 @@ function NaiPanel(props) {
     }
   }
   const onCharImport = async (event) => {
-    const files = event.target.files
+    const files = Array.from(event.target.files ?? [])
     event.target.value = ''
     await importLibraryFiles(files)
   }
   const onArtistImport = async (event) => {
-    const files = event.target.files
+    const files = Array.from(event.target.files ?? [])
     event.target.value = ''
     await importLibraryFiles(files)
   }
 
   // ---- tag market ----
   const onMarketImport = async (event) => {
-    const files = event.target.files
+    const files = Array.from(event.target.files ?? [])
     event.target.value = ''
     await importLibraryFiles(files)
   }
-  /** Strip leading markdown `> title` comment lines from template-style tag values before inserting into a prompt. */
-  const cleanMarketTag = (value) => {
-    const raw = String(value ?? '').trim()
-    if (!raw.includes('\n')) return raw
-    const lines = raw.split(/\r?\n/)
-    let i = 0
-    while (i < lines.length && (lines[i].trim() === '' || lines[i].trim().startsWith('>'))) i += 1
-    const body = lines.slice(i).join('\n').trim()
-    return body || raw
-  }
+
   /** The text of one caption field and its setter. */
   const captionField = (field) => {
     if (field === 'base') return [prompt, setPrompt]
     if (field === 'baseNeg') return [baseNeg, setBaseNeg]
-    const match = /^row(\d+)(pos|neg)$/.exec(field)
+    const match = /^row:(.+):(pos|neg)$/.exec(field)
     if (match) {
-      const index = Number(match[1])
+      const index = charRows.findIndex((row) => row.key === match[1])
       const key = match[2] === 'pos' ? 'positive' : 'negative'
       const row = charRows[index]
       if (row) return [row[key], (value) => setRow(index, { [key]: typeof value === 'function' ? value(row[key]) : value })]
     }
     return [prompt, setPrompt]
   }
-  const tagPattern = (value) => new RegExp(`(^|,\\s*)${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s*(,|$))`)
-  /** Whether a tag is already in any caption field. */
-  const tagInCaption = (value) =>
-    [prompt, baseNeg, ...charRows.flatMap((row) => [row.positive, row.negative])].some((text) => tagPattern(value).test(String(text ?? '')))
-  /** Insert a tag at the caret of the last focused caption field, or take it out again. */
-  const toggleTag = (value) => {
-    const clean = String(value ?? '').trim()
-    if (clean === '') return
-    if (tagInCaption(clean)) {
-      for (const field of ['base', 'baseNeg', ...charRows.flatMap((_, index) => [`row${index}pos`, `row${index}neg`])]) {
-        const [text, setText] = captionField(field)
-        if (tagPattern(clean).test(String(text ?? ''))) {
-          setText(String(text).replace(tagPattern(clean), (_m, lead) => (lead === '' ? '' : '')).replace(/^\s*,\s*/, '').replace(/,\s*,/g, ','))
-          return
-        }
-      }
-      return
-    }
-    const focus = capFocus.current
-    const [text, setText] = captionField(focus.field)
-    const body = String(text ?? '')
-    const at = Number.isInteger(focus.start) ? Math.min(body.length, focus.start) : body.length
-    const until = Number.isInteger(focus.end) ? Math.min(body.length, Math.max(at, focus.end)) : at
-    const before = body.slice(0, at)
-    const after = body.slice(until)
-    const lead = before === '' || /[\s,，]$/.test(before) ? '' : ', '
-    const tail = after === '' || /^[\s,，]/.test(after) ? '' : ', '
-    setText(`${before}${lead}${clean}${tail}${after}`)
-    const caret = before.length + lead.length + clean.length + tail.length
-    capFocus.current = { ...focus, start: caret, end: caret }
+  // A positive and a negative caption can legitimately contain the same tag.
+  const [targetValue, setTargetValue] = captionField(capTarget)
+  const tagInCaption = (tag) => matchTag(targetValue, tag) !== null
+  const toggleTag = (tag) => {
+    const next = toggleCaptionTag(targetValue, tag, capFocus.current)
+    if (!next) return
+    capFocus.current = { field: capTarget, start: next.caret, end: next.caret }
+    setTargetValue(next.text)
   }
-  /** Remember where the caret was in a caption field, for the tag market. */
   const trackCaret = (field) => (event) => {
     capFocus.current = { field, start: event.target.selectionStart, end: event.target.selectionEnd }
+    setCapTarget(field)
   }
 
   // ---- Danbooru live search & sync (inside Tag Market) ----
+  const dbSearchSeq = React.useRef(0)
   const onSearchDanbooru = React.useCallback(async (q = dbQuery, cat = dbCategory) => {
+    const seq = ++dbSearchSeq.current
     setDbBusy('search')
     setError('')
     try {
       const body = await api(
         `/market/danbooru/search?q=${encodeURIComponent(q ?? '')}${cat !== '' ? `&category=${encodeURIComponent(cat)}` : ''}&limit=50`
       )
-      setDbTags(body.tags ?? [])
+      if (seq === dbSearchSeq.current) setDbTags(body.tags ?? [])
     } catch (err) {
-      setError(routeError(err))
+      if (seq === dbSearchSeq.current) setError(routeError(err))
     } finally {
-      setDbBusy('')
+      if (seq === dbSearchSeq.current) setDbBusy('')
     }
   }, [dbQuery, dbCategory])
   const onSyncDanbooru = async () => {
@@ -2851,6 +2853,20 @@ function NaiPanel(props) {
       setError(routeError(err))
     } finally {
       setBusy('')
+    }
+  }
+  // Saving and applying are separate commits. An apply failure must not invite
+  // the user to create a duplicate by repeating an already successful save.
+  const saveExtractedArtist = async (draft, apply) => {
+    const body = await api('/artists/user/save', { method: 'POST', body: JSON.stringify(draft) })
+    loadArtists(artistQuery, artistGroup, artistFolderRef.current)
+    if (!apply) return { applied: false }
+    try {
+      if (!Number.isInteger(body.id)) throw new Error(t('failed'))
+      await refreshStatus(await api('/config', { method: 'POST', body: JSON.stringify({ artistId: body.id }) }))
+      return { applied: true }
+    } catch (err) {
+      return { applied: false, applyError: routeError(err) }
     }
   }
   /** 打开「新建画师串」：给一张空草稿，保存后自动选中它。 */
@@ -3272,14 +3288,58 @@ function NaiPanel(props) {
     return { familyPrefixes: prefixes, familyCounts: countsMap }
   }, [artists])
 
-  const marketEntries = React.useMemo(
-    () =>
-      (market?.catalog?.entries ?? []).map((entry) => {
-        const path = String(entry.key ?? '').split('·').map((part) => part.trim()).filter(Boolean)
-        return { ...entry, path, leaf: path[path.length - 1] ?? String(entry.key ?? '') }
-      }),
-    [market]
-  )
+  // Chat sends a selected gallery file only to a visible, idle workbench.
+  const panelRoot = React.useRef(null)
+  React.useEffect(() => registerPanel((action, name) => {
+    const root = panelRoot.current
+    if (!root?.getClientRects().length || busy) return false
+    const scroll = (selector) => requestAnimationFrame(() => root.querySelector(selector)?.scrollIntoView({ block: 'nearest' }))
+    if (action === 'inpaint') {
+      if (maskDirty && !window.confirm(t('chatDiscardMask'))) return 'cancel'
+      editRender(name)
+    } else if (action === 'gallery') {
+      setGallerySubTab('history')
+      setGalleryFolder('')
+      setGallerySel([])
+      setGalleryInspectName(name)
+      setSideNav('gallery')
+      loadGallery(0, false, '')
+      // Compact layouts hide the inspector; an older file can also be outside
+      // the first page. Open that exact file, not the newest gallery entry.
+      if (props.layout === 'side' || window.innerWidth < 920 || !galleryList?.slice(0, 60).some((f) => f.name === name)) {
+        openViewer(name, [{ name }, ...(galleryList ?? []).filter((f) => f.name !== name)])
+      }
+    } else if (action === 'read') {
+      const seq = ++readSeq.current
+      setBusy('png-read')
+      api('/png-meta?name=' + encodeURIComponent(name)).then((record) => {
+        if (seq !== readSeq.current) return
+        setPngRead({ ...record, name, seq })
+        setSideNav('create')
+        scroll('.nai-s-reader')
+      }).catch((err) => setError(routeError(err))).finally(() => { if (seq === readSeq.current) setBusy('') })
+    } else if (action === 'i2i') {
+      setBusy('upload')
+      fetch(API + '/file?name=' + encodeURIComponent(name)).then(async (res) => {
+        if (!res.ok) throw new Error(t('chatMissing'))
+        const file = new File([await res.blob()], name, { type: 'image/png' })
+        setSideNav('edit')
+        setEditTool('i2i')
+        await uploadSourceFile(file)
+      }).catch((err) => { setError(routeError(err)); setBusy('') })
+    } else return false
+    return true
+  }))
+
+  // A result App may open its own panel on an explicit user action. Wait
+  // for the initial form before handing the action to the registered panel.
+  const pendingAction = props.studioAction
+  const handled = React.useRef(null)
+  React.useEffect(() => {
+    if (!form || !pendingAction || handled.current === pendingAction) return
+    handled.current = pendingAction
+    if (!sendToPanel(pendingAction.action, pendingAction.name)) setError(t('chatOpenPanel'))
+  }, [pendingAction, form])
 
   if (form === null) {
     return h('div', { style: { padding: 24, fontSize: 13 } }, error || t('loading'))
@@ -3757,7 +3817,7 @@ function NaiPanel(props) {
           ? t('sideEnergyEmpty')
           : `${t('sideEnergy')} ${energy.percent ?? '—'}%${energy.refillSeconds === 0 ? ` · ${t('sideEnergyFull')}` : energy.refillSeconds > 0 ? ` · ${fmtDuration(energy.refillSeconds)} ${t('sideEnergyRefill')}` : ''}`
     const balanceRows = Array.isArray(balance?.keys) ? balance.keys : []
-    const balanceFirst = balanceRows.find((row) => row.ok) ?? null
+
     const fmtBytes = (bytes) => {
       const n = Number(bytes) || 0
       return n >= 1073741824 ? `${(n / 1073741824).toFixed(2)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`
@@ -3932,31 +3992,14 @@ function NaiPanel(props) {
         )
       )
 
-    // The tag market, filtered by library, category path and search (`marketEntries` memoized above).
     const catalog = market?.catalog ?? null
-    const marketLibraries = Array.isArray(catalog?.libraries) ? catalog.libraries : []
-    const marketLibCounts = new Map()
-    for (const entry of marketEntries) {
-      marketLibCounts.set(entry.libraryId, (marketLibCounts.get(entry.libraryId) ?? 0) + 1)
-    }
-    const activeMarketLib = marketLib && marketLibraries.some((lib) => lib.id === marketLib) ? marketLib : ''
-    const marketPool = activeMarketLib ? marketEntries.filter((entry) => entry.libraryId === activeMarketLib) : marketEntries
-    const marketLevels = []
-    {
-      let pool = marketPool
-      for (let depth = 0; depth < 4; depth += 1) {
-        const options = [...new Set(pool.filter((entry) => entry.path.length > depth + 1).map((entry) => entry.path[depth]))]
-        if (options.length === 0) break
-        const chosen = marketPath[depth] && options.includes(marketPath[depth]) ? marketPath[depth] : depth === 0 ? options[0] : ''
-        marketLevels.push({ depth, options, chosen })
-        if (chosen === '') break
-        pool = pool.filter((entry) => entry.path[depth] === chosen)
-      }
-    }
-    const marketQ = marketQuery.trim().toLowerCase()
-    const marketShown = marketQ !== ''
-      ? marketPool.filter((entry) => `${entry.key} ${entry.value}`.toLowerCase().includes(marketQ)).slice(0, 200)
-      : marketPool.filter((entry) => marketLevels.every((level) => level.chosen === '' || entry.path[level.depth] === level.chosen)).slice(0, 300)
+    const marketTargets = [
+      ['base', t('sidePositive')], ['baseNeg', t('sideNegative')],
+      ...charRows.flatMap((row, i) => {
+        const name = row.name || (t('sideCharTok') + ' ' + (i + 1))
+        return [[`row:${row.key}:pos`, `${name} · ${t('sidePositive')}`], [`row:${row.key}:neg`, `${name} · ${t('sideNegative')}`]]
+      })
+    ]
 
     const activeModel = String(form?.model ?? status?.model ?? '')
     const isV5Model = /^nai-diffusion-5/.test(activeModel)
@@ -4061,6 +4104,7 @@ function NaiPanel(props) {
         h(
           'div',
           { className: 'nai-s-split-left' },
+          props.studioChat ?? null,
           styleArea('create'),
           samplingDock,
 
@@ -4302,7 +4346,7 @@ function NaiPanel(props) {
               h('span', { className: 'nai-s-reader-file nai-s-mono', title: pngRead.source ?? '' }, pngRead.name),
               h('span', { className: 'nai-s-sp' }),
               btn(t('sidePngToEditor'), loadPngReadIntoEditor, { kind: 'primary', size: 's' }),
-              btn(t('sidePngClear'), () => setPngRead(null), { kind: 'ghost', size: 's' })
+              btn(t('artCloseReader'), () => setPngRead(null), { kind: 'ghost', size: 's' })
             ),
             h(
               'div',
@@ -4322,12 +4366,9 @@ function NaiPanel(props) {
             ),
             String(pngRead.caption?.base ?? '').trim() === '' && (pngRead.caption?.characters ?? []).length === 0
               ? h('p', { className: 'nai-s-hint', style: { margin: 0 } }, t('sidePngReaderEmpty'))
-              : h(
-                  'label',
-                  { className: 'nai-s-reader-field' },
-                  h('span', null, t('sideArtPositive')),
-                  h('pre', { className: 'nai-s-reader-val' }, String(pngRead.caption?.base ?? ''))
-                ),
+              : String(pngRead.caption?.base ?? '').trim()
+                ? h(ArtistExtract, { key: pngRead.seq, source: pngRead.caption.base, filename: pngRead.name, onSave: saveExtractedArtist, t })
+                : null,
             String(pngRead.caption?.baseNegative ?? '').trim() === ''
               ? null
               : h(
@@ -4370,8 +4411,7 @@ function NaiPanel(props) {
                 : null,
               pngRead.replay !== null
                 ? btn(t('sidePngReplaySeed'), () => onReplay(true, { ...pngRead, editor: false }), { size: 's', disabled: busy === 'render' })
-                : null,
-              h('span', { className: 'nai-s-hint', style: { flex: 1, margin: 0 } }, t('sidePngReaderHint'))
+                : null
             )
           )
         : null,
@@ -4435,8 +4475,8 @@ function NaiPanel(props) {
               btn('×', () => removeRow(index), { kind: 'ghost', size: 's', title: t('sideRemove') })
             ),
             captionPair(
-              `row${index}pos`,
-              `row${index}neg`,
+              `row:${row.key}:pos`,
+              `row:${row.key}:neg`,
               row.positive,
               row.negative,
               (value) => setRow(index, { positive: value }),
@@ -4704,12 +4744,12 @@ function NaiPanel(props) {
         marketMode === 'danbooru'
           ? `Danbooru · ${dbTags.length}`
           : catalog
-            ? `${marketEntries.length} ${t('sideMarketTags')}`
+            ? `${catalog.entries?.length ?? 0} ${t('sideMarketTags')}`
             : t('sideMarketNone'),
         false,
         h(
           'div',
-          { className: 'nai-s-row', style: { marginBottom: 6 } },
+          { className: 'nai-s-row nai-s-market-mode' },
           seg(marketMode, setMarketMode, [
             ['local', t('danbooruLocalTab')],
             ['danbooru', t('danbooruOnlineTab')]
@@ -4721,6 +4761,11 @@ function NaiPanel(props) {
             disabled: dbBusy !== ''
           })
         ),
+        h('label', { className: 'nai-s-row nai-s-market-target' },
+          h('span', null, t('sideMarketTarget')),
+          h('select', { className: 'nai-s-in', value: capTarget, onChange: (event) => selectCaption(event.target.value) },
+            marketTargets.map(([field, label]) => h('option', { key: field, value: field }, label)))
+        ),
         marketMode === 'danbooru'
           ? h(
               'div',
@@ -4731,13 +4776,14 @@ function NaiPanel(props) {
                   className: 'nai-s-row',
                   onSubmit: (event) => {
                     event.preventDefault()
-                    onSearchDanbooru(dbQuery, dbCategory)
+                    if (!dbBusy) onSearchDanbooru(dbQuery, dbCategory)
                   }
                 },
                 h('input', {
                   className: 'nai-s-in',
                   style: { flex: 1, width: 'auto' },
                   type: 'search',
+                  'aria-label': t('danbooruSearchPh'),
                   placeholder: t('danbooruSearchPh'),
                   value: dbQuery,
                   onChange: (event) => setDbQuery(event.target.value)
@@ -4766,6 +4812,7 @@ function NaiPanel(props) {
                       type: 'button',
                       className: 'nai-s-chip',
                       'aria-pressed': dbCategory === catVal ? 'true' : 'false',
+                      disabled: dbBusy === 'sync',
                       onClick: () => {
                         setDbCategory(catVal)
                         onSearchDanbooru(dbQuery, catVal)
@@ -4802,88 +4849,8 @@ function NaiPanel(props) {
             )
           : catalog === null
           ? h('p', { className: 'nai-s-hint' }, market?.error ?? t('sideMarketEmpty'))
-          : h(
-              'div',
-              { className: 'nai-s-market' },
-              h('input', { className: 'nai-s-in', type: 'search', placeholder: t('sideMarketSearch'), value: marketQuery, onChange: (event) => setMarketQuery(event.target.value) }),
-              marketLibraries.length > 1
-                ? h(
-                    'div',
-                    { className: 'nai-s-market-tabs', role: 'group' },
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'nai-s-chip',
-                        'aria-pressed': activeMarketLib === '' ? 'true' : 'false',
-                        onClick: () => {
-                          setMarketLib('')
-                          setMarketPath([])
-                        }
-                      },
-                      `${t('sideAllLibs')} (${marketEntries.length})`
-                    ),
-                    marketLibraries.map((lib) =>
-                      h(
-                        'button',
-                        {
-                          key: lib.id,
-                          type: 'button',
-                          className: 'nai-s-chip',
-                          'aria-pressed': activeMarketLib === lib.id ? 'true' : 'false',
-                          onClick: () => {
-                            setMarketLib(lib.id)
-                            setMarketPath([])
-                          }
-                        },
-                        `${lib.name} (${marketLibCounts.get(lib.id) ?? 0})`
-                      )
-                    )
-                  )
-                : null,
-              marketQ === ''
-                ? marketLevels.map((level) =>
-                    h(
-                      'div',
-                      { key: level.depth, className: 'nai-s-market-tabs', role: 'group' },
-                      level.depth > 0
-                        ? h('button', { type: 'button', className: 'nai-s-chip', 'aria-pressed': level.chosen === '' ? 'true' : 'false', onClick: () => setMarketPath((path) => [...path.slice(0, level.depth), ''].slice(0, level.depth + 1)) }, t('sideAllLibs'))
-                        : null,
-                      level.options.map((name) =>
-                        h(
-                          'button',
-                          { key: name, type: 'button', className: 'nai-s-chip', 'aria-pressed': level.chosen === name ? 'true' : 'false', onClick: () => setMarketPath((path) => [...path.slice(0, level.depth), name]) },
-                          name
-                        )
-                      )
-                    )
-                  )
-                : null,
-              marketShown.length === 0
-                ? h('div', { className: 'nai-s-empty' }, t('sideNoHits'))
-                : h(
-                    'div',
-                    { className: 'nai-s-market-grid' },
-                    marketShown.map((entry) => {
-                      const tagValue = cleanMarketTag(entry.value)
-                      return h(
-                        'button',
-                        {
-                          key: entry.id,
-                          type: 'button',
-                          className: 'nai-s-tag',
-                          title: `${entry.path.join(' · ')}\n${entry.value}`,
-                          'aria-pressed': tagInCaption(tagValue) ? 'true' : 'false',
-                          onMouseDown: (event) => event.preventDefault(),
-                          onClick: () => toggleTag(tagValue)
-                        },
-                        h('b', null, entry.leaf),
-                        h('i', null, tagValue)
-                      )
-                    })
-                  ),
-              h('p', { className: 'nai-s-hint' }, t('sideMarketHint'))
-            ),
+          : h(LocalTagMarket, { catalog, marketPath, setMarketPath, marketLib, setMarketLib,
+              marketQuery, setMarketQuery, tagInCaption, toggleTag, t }),
         h(
           'div',
           { className: 'nai-s-row' },
@@ -6146,11 +6113,8 @@ function NaiPanel(props) {
             h('span', { className: 'nai-s-sp' }),
             btn(balanceBusy ? t('loading') : t('sideBalanceRefresh'), loadBalance, { kind: 'ghost', size: 's', disabled: balanceBusy })
           ),
-          balance === null
-            ? h('p', { className: 'nai-s-hint' }, t('sideBalanceHint'))
-            : balance.error
-              ? h('p', { className: 'nai-s-hint', style: { color: 'var(--bad)' } }, balance.error)
-              : h(QuotaList, { rows: balanceRows, checkedAt: balance?.checkedAt, t })
+          h(QuotaStatus, { balance, busy: balanceBusy, t }),
+          balanceRows.length ? h(QuotaList, { rows: balanceRows, checkedAt: balance.checkedAt, t }) : null
         ),
         probed === null
           ? null
@@ -6831,7 +6795,7 @@ function NaiPanel(props) {
           btn(t('keyVerify'), () => onKeyAction('/keys/verify', {}), { disabled: busy === 'key:/keys/verify' })
         )
       ),
-      panelCard(
+      props.studio ? null : panelCard(
         t('sideChat'),
         `${t('sideCodeBtnShort')} ${onOff(status?.codeButtons === true)} · ${t('sideAutoShort')} ${onOff(status?.autoGenerate === true)}`,
         false,
@@ -6990,7 +6954,7 @@ function NaiPanel(props) {
 
     const sideFrame = h(
       'div',
-      { className: 'nai-s' },
+      { className: 'nai-s', ref: panelRoot },
       h(
         'div',
         { className: 'nai-s-shell' },
