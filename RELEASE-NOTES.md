@@ -1,16 +1,25 @@
-## dsh-nai-imagegen v1.1.1
+## dsh-nai-imagegen v1.1.2
 
-性能优化与内存减负版：**新增零外部依赖的 JPG 压缩预览机制**，在不损失任何无损原图 PNG 的前提下，将对话内联渲染、AI 读图上下文与工作室图库墙的图片体积和内存占用直降约 **90–95%**，彻底解决连续生图十几张导致 Antigravity / DSH 内存飙涨与内联加载卡顿的问题。
+体验与功能升级版：**DSH 与 Google Antigravity 全面共享交互式聊天结果卡片**，并新增**读图提取画师串**、**标签超市多库搜索与最近使用**，同时对 Antigravity 内联渲染、深色右键菜单、多角色提示词编辑与沙箱兼容性进行了全面加固。
 
-### 核心改进
+### 核心新功能
 
-- **原图 PNG 无损保留 + 自动生成轻量 JPG 预览（零外部依赖）**：
-  - 新增 `lib/jpeg-preview.js`（有宿主 `sharp` 走原生，无 `sharp` 走内置纯 JS PNG→Baseline 4:2:0 JPEG 编码，`832×1216` 约 32 ms，单张 PNG 2–4 MB 压缩至 ~120–180 KB）。
-  - 每次生图自动在 `<outputDir>/previews/<stem>.jpg` 生成预览图，删除作品或触发 `keepImages` 自动清理时一并清理；可在「设置 → 目录与上限」或 `nai_config` 中随时开关 `inlinePreviewJpg` 并调整质量（默认 `82`）与最大边长（默认 `1280`）。
-- **对话内联 & AI 视觉读图减负**：
-  - `nai_generate`、`nai_img2img`、`nai_inpaint`、`nai_director` 输出中同时提供无损原图路径与压缩 JPG 预览路径，内联 Markdown 与工具说明默认引导内联与读图使用 JPG 预览，避免多轮生图把原图 PNG 塞进消息记录导致内存暴涨。
-- **工作室图库墙全面加速**：
-  - `GET /file?name=...&preview=1` 支持按需返回 JPG 预览并开启长效缓存；图库墙、时间轴、弹窗选择器与侧栏预览统一走 JPG，而**下载原图、右键复制/另存为 PNG、大图查看、局部重绘与 `nai_read_image` 读参数仍 100% 读取无损原图 PNG**。
+- **DSH + Antigravity 共享聊天结果卡片**：
+  - 对话内直接展示自适应多图栅格、支持同一条消息内的历史版本切换、直接展开编辑正/负面提示词并原地重绘、无损原图下载、大图查看以及一键送入工作台（图生图 / 局部重绘 / 导演工具 / 读图）。
+  - Antigravity 内联卡片支持出图过程提示词实时预览、自适应容器高度防截断，并可一键原地展开完整 NovelAI Studio。
+- **读图提取画师串（Artist Extract）**：
+  - 自动从图片元数据与提示词中识别 `artist:` 与 `by ...` 画师署名（兼容权重语法、嵌套括号与非画师短语过滤），支持整段复用、逐条勾选组合并直接存入画师库。
+- **标签超市升级（Tag Market）**：
+  - 支持多词库合并、分类分页浏览、实时搜索、最近使用记录与更稳健的导入校验。
+- **提示词自动拼装与写手直通优化**：
+  - `nai_generate` 按片段查缺补漏式追加自动画师串与质量词，避免重复叠加，并保留无损 `.png` 文件名、seed 与画师串权重过高提示；`nai_write_prompt` 完整透传多角色坐标与分角色负面词。
+- **创作者署名**：关于页与文档补充 `Kalinka · Antigravity (Google DeepMind) · DeepSeek` 署名。
+
+### 稳定性与兼容性修复
+
+- 修复 Antigravity 深色模式下图片右键菜单白底白字，以及内联卡片 `ResizeObserver` / `dvh` 高度抖动与 800px 截断。
+- 将重绘切换图片时的蒙版弃用确认改为沙箱友好的面板内确认条，移除被 iframe 拦截的 `window.confirm()`。
+- 修复多角色卡片负面词编辑叠拼、流式输出打断编辑卡片、原图下载链接暴露会话令牌以及 DSH 改写附件路径后右键菜单丢失原文件名等问题。
 
 ### 安装与升级
 
@@ -19,11 +28,11 @@
 
 ### 分享版（附件）
 
-- `dsh-nai-imagegen-friend-v1.1.1.zip`：包含插件本体、Antigravity 预构建面板与安装说明，不含任何个人 token、画师串或作品预览。
+- `dsh-nai-imagegen-friend-v1.1.2.zip`：包含插件本体、Antigravity 预构建面板与安装说明，不含任何个人 token、画师串或作品预览。
 - `SHA256SUMS.txt`：发布包 SHA-256 校验文件，供自动更新器与手工核验使用。
 
 ### 验证
 
-- **116 项离线测试**（`npm run verify`，含纯 JS PNG→JPEG 编码、按边长缩放、`/file?preview=1` 与原图隔离及删除联清回归测试）与 `npm run check:client` 全过，中英文 i18n 键值 100% 对齐。
+- **5 套离线测试套件 + 117 项核心校验**（`npm run verify`：含 `tag-market`、`artist-extract`、`chat-render`、`studio-cards`、`verify`）与 `npm run check:client` 全部通过，中英文 i18n 键值 100% 对齐。
 - 零外部运行时依赖，Node.js 22+
 - 许可证：MIT

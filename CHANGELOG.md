@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-14 · 1.1.2
+
+### Added
+
+- **DSH 与 Antigravity 共享聊天结果卡片（Chat Result Cards）**：将聊天正文中的 NovelAI 出图结果升级为统一的交互式卡片（[chat-card.js](src/client/dom/chat-card.js)、[chat-inline.js](src/client/dom/chat-inline.js)、[chat-media.js](src/client/dom/chat-media.js)、[studio-cards.mjs](antigravity/server/studio-cards.mjs)），支持多图栅格自适应、同消息历史版本切换、直接展开编辑正/负面提示词并原地重绘、无损原图下载与大图查看、右键菜单及一键送入工作台（图生图 / 局部重绘 / 导演工具 / 读图提取画师串）；同时在 Antigravity 内联卡片中提供生成阶段的实时提示词预览与展开完整工作室入口。
+- **读图提取画师串（Artist Extract）**：新增 [artist-extract.js](src/client/components/artist-extract.js) 与 [artist-tags.js](src/client/utils/artist-tags.js)，自动从图片元数据与提示词中识别 `artist:` 与 `by ...` 画师署名，保留原始权重与共享分组，支持整段复用、逐条勾选拼装并直接保存到画师库。
+- **标签超市全面升级（Tag Market）**：新增 [tag-market.js](src/client/components/tag-market.js) 与 [utils/tag-market.js](src/client/utils/tag-market.js)，支持多词库无冲突合并、分类浏览与分页、中英文搜索、最近使用记录以及更稳健的并发与畸形文件容错。
+- **创作者署名更新**：在「关于」页、README 与包元数据中补充创作者署名 `Kalinka · Antigravity (Google DeepMind) · DeepSeek`。
+
+### Improved & Fixed
+
+- **更克制的自动画师串/质量词拼装与写手直通**：`nai_generate` 改为按逗号/换行仅补全缺失片段（避免与用户已写内容重复叠加），同时恢复无损原图 `.png` 文件名、seed 信息行与画师串占比 ≥ 25% 警告；`nai_write_prompt` 完整透传多角色站位与分角色负面词。
+- **额度仪表盘（QuotaGauge）与流式交互加固**：支持繁忙、过时与部分字段返回态展示；防止流式 `MutationObserver` 重扫破坏正在生成/编辑的卡片；历史 LRU 优先清理空槽位并去重同消息重复文件名；修复 DSH 改写 `/attachments/v1/objects/<uuid>` 后右键菜单丢失原文件名以及 Antigravity 本地回环图片识别问题。
+- **Antigravity 深色菜单、内联高度与沙箱兼容修复**：补齐暗色主题菜单变量与独立样式槽，消除内联卡片 `ResizeObserver` 与 `dvh` 高度振荡及 800px 截断；重绘切换图片时的弃用蒙版确认从原生 `window.confirm()` 改为沙箱可用的内联确认条；原图下载改为 `fetch` + `Blob` 避免在 DOM 暴露会话令牌。
+- **测试体系扩展**：新增 `tag-market`、`artist-extract`、`chat-render`、`studio-cards` 四套专项测试及隔离测试主目录，全量离线校验扩展至 5 套测试 + `tests/verify.mjs` 117 项检查。
+
 ## 2026-12-09 · 1.1.1
 
 ### Added & Optimized
