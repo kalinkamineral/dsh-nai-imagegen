@@ -110,9 +110,24 @@ function showActions({ root, item, image, t, notify, run, edit, alive, panelActi
     else notify(t('chatSent'))
   }
   if (repeatable) actions.append(button(t('chatAgain'), () => run(input), 'primary'), button(t('chatEdit'), edit))
-  const save = el('a', 'button', t('chatSave'))
-  save.href = `${src(file.name)}&download=1`
-  save.download = file.name
+  const save = button(t('chatSave'), handle(async () => {
+    save.disabled = true
+    try {
+      const response = await fetch(src(file.name))
+      if (!response.ok) throw new Error(response.status === 404 ? t('chatMissing') : `HTTP ${response.status}`)
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = file.name
+      document.body.append(anchor)
+      anchor.click()
+      anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 4000)
+    } finally {
+      save.disabled = false
+    }
+  }))
   actions.append(save)
   const favorite = button(t('chatFavorite'), handle(async () => {
     favorite.disabled = true

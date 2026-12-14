@@ -136,6 +136,7 @@ module.exports = {
       chatRetry: '重试',
       chatDraw: '生成图片',
       chatDiscardMask: '切换图片会清除未保存的蒙版。继续吗？',
+      chatConfirmSwitch: '确认切换',
       blockButton: '🎨 生图',
       blockWorking: '出图中…',
       blockDone: '已出图',

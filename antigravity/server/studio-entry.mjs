@@ -137,17 +137,28 @@ function applyThemeContext(ctx) {
   if (ctx.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables)
   }
+  const maxH = Number(ctx.containerDimensions?.maxHeight)
+  if (Number.isFinite(maxH) && maxH >= 200) {
+    document.documentElement.style.setProperty('--nai-ag-max-height', `${Math.round(maxH)}px`)
+  }
 }
 
 const cardView = document.documentElement.dataset.naiView === 'card'
 let currentResult = null
+let currentInput = null
 let publishResult = null
+let publishInput = null
 let unmount = null
 let disposed = false
 function receiveResult(result) {
   if (!cardView || disposed) return
   currentResult = result
   publishResult?.(result)
+}
+function receiveInput(input) {
+  if (!cardView || disposed) return
+  currentInput = input
+  publishInput?.(input)
 }
 
 async function initMcpAppBridge() {
@@ -159,8 +170,9 @@ async function initMcpAppBridge() {
   }
   try {
     const app = new App({ name: 'NovelAI Studio', version: APP_VERSION }, {})
-    // The host may deliver the result before React mounts. Buffer the last
-    // notification; tool input must never submit a second generation request.
+    // The host may deliver tool input/result before React mounts. Buffer the last
+    // notification; tool input is read-only preview and must never submit a render.
+    app.ontoolinput = receiveInput
     app.ontoolresult = receiveResult
     app.ontoolcancelled = () => receiveResult({ cancelled: true })
     app.onteardown = async () => {
@@ -215,12 +227,15 @@ function mountStudio() {
 
   function ResultApp() {
     const [result, setResult] = React.useState(currentResult)
+    const [toolInput, setToolInput] = React.useState(currentInput)
     const [action, setAction] = React.useState(null)
     const [inStudio, setInStudio] = React.useState(false)
     React.useEffect(() => {
-      publishResult = setResult
+      publishResult = (next) => { setResult(next); setInStudio(false) }
+      publishInput = setToolInput
       setResult(currentResult)
-      return () => { publishResult = null }
+      setToolInput(currentInput)
+      return () => { publishResult = null; publishInput = null }
     }, [])
     const panelAction = React.useCallback((command, name) => {
       setAction({ action: command, name })
@@ -228,9 +243,14 @@ function mountStudio() {
       return true
     }, [])
     const data = result?.structuredContent?.naiCard
-    const message = !result ? t('agWaiting') : result.cancelled ? t('sideRenderCancelled')
-      : result.isError ? result.content?.find((row) => row.type === 'text')?.text || t('failed')
-        : data ? '' : t('sideViewerNoMeta')
+    const pendingPrompt = !result && typeof toolInput?.arguments?.prompt === 'string'
+      ? toolInput.arguments.prompt.trim().slice(0, 140)
+      : ''
+    const message = !result
+      ? (pendingPrompt ? `${t('agWaiting')} · ${pendingPrompt}` : t('agWaiting'))
+      : result.cancelled ? t('sideRenderCancelled')
+        : result.isError ? result.content?.find((row) => row.type === 'text')?.text || t('failed')
+          : data ? '' : t('sideViewerNoMeta')
     return h('div', { className: 'nai-ag-result' },
       h('div', { hidden: inStudio }, message
         ? h('div', { className: 'nai-ag-note', role: result?.isError ? 'alert' : 'status' }, message)
@@ -242,7 +262,14 @@ function mountStudio() {
   document.documentElement.lang = lang
   const root = createRoot(rootEl)
   const removeMenu = mod.installImageMenu(t)
-  unmount = () => { root.unmount(); removeMenu(); currentResult = null; unmount = null }
+  unmount = () => {
+    document.querySelectorAll('[data-nai-viewer]').forEach((node) => node.remove())
+    root.unmount()
+    removeMenu()
+    currentResult = null
+    currentInput = null
+    unmount = null
+  }
   root.render(cardView ? h(ResultApp) : h(Workbench, { shelf: true }))
 }
 

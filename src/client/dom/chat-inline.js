@@ -21,7 +21,14 @@ function historyFor(node, key) {
   const history = saved.get(identity) || { items: [], index: 0, grid: [] }
   saved.delete(identity)
   saved.set(identity, history)
-  if (saved.size > 100) saved.delete(saved.keys().next().value)
+  // Evict oldest empty streaming entries before ever evicting a completed render history.
+  while (saved.size > 100) {
+    let victim = null
+    for (const [k, v] of saved) {
+      if (k !== identity && (!v.items || v.items.length === 0)) { victim = k; break }
+    }
+    saved.delete(victim ?? saved.keys().next().value)
+  }
   return history
 }
 const saved = new Map()
@@ -50,7 +57,8 @@ function inlineScanner(t) {
       if (stopped || record.owner || live.get(image) !== record || !image.isConnected || !meta?.request || !Array.isArray(meta.files)) return
       if (!meta.files.some((f) => f.name === name)) return
       // Group siblings only if the message actually contains these members.
-      const scope = image.closest('[data-message-id], [data-message-key]') || image.closest('p, figure') || anchor.parentElement
+      const scope = image.closest('[data-message-id], [data-turn-id], [data-message-key]') || image.closest('p, figure') || anchor.parentElement
+      if (!scope) return
       const names = new Set(meta.files.map((file) => file.name).filter((file) => RENDER_NAME.test(file)))
       const members = Array.from(scope.querySelectorAll('img')).map((node) => live.get(node))
         .filter((r) => r && names.has(r.name))
@@ -66,7 +74,16 @@ function inlineScanner(t) {
         }
         return
       }
-      const files = members.map((r) => meta.files.find((f) => f.name === r.name))
+      const seenFiles = new Set()
+      const files = []
+      for (const r of members) {
+        if (seenFiles.has(r.name)) continue
+        const found = meta.files.find((f) => f.name === r.name)
+        if (found) {
+          seenFiles.add(r.name)
+          files.push(found)
+        }
+      }
       const history = historyFor(image, `image:${name}`)
       const missing = files.filter((f) => !history.items.some((item) => item.file.name === f.name))
       if (missing.length) appendBatch(history, { request: meta.request, files: missing }, {}, true)

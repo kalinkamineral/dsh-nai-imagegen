@@ -8,7 +8,7 @@ function action(label, onClick, options = {}) {
   return h('button', { type: 'button', className: 'nai-s-btn', 'data-size': 's', onClick, ...options }, label)
 }
 
-function ArtistExtract({ source, filename, onSave, t }) {
+function ArtistExtract({ source, filename, onSave, initialOpen = false, t }) {
   const tokens = React.useMemo(() => artistTags(source), [source])
   const detected = React.useMemo(() => new Set(tokens.flatMap((tag, i) => tag.kind === 'artist' ? [i] : [])), [tokens])
   const [chosen, setChosen] = React.useState(detected)
@@ -16,17 +16,22 @@ function ArtistExtract({ source, filename, onSave, t }) {
   const original = React.useRef(null)
   React.useEffect(() => {
     const field = original.current
+    if (!field) return
     // Native select also covers touch handles and programmatic selection, while
-    // selectionchange clears the action when the caret collapses.
-    const refresh = () => setSelection(field.value.slice(field.selectionStart, field.selectionEnd).trim().replace(/^[,，\s]+|[,，\s]+$/g, ''))
+    // selectionchange/mouseup/keyup keep older WebViews and Safari in sync.
+    const refresh = () => setSelection(field.value.slice(field.selectionStart, field.selectionEnd).trim().replace(/^[,，、\s]+|[,，、\s]+$/g, ''))
     field.addEventListener('select', refresh)
     field.addEventListener('selectionchange', refresh)
+    field.addEventListener('mouseup', refresh)
+    field.addEventListener('keyup', refresh)
     return () => {
       field.removeEventListener('select', refresh)
       field.removeEventListener('selectionchange', refresh)
+      field.removeEventListener('mouseup', refresh)
+      field.removeEventListener('keyup', refresh)
     }
   }, [])
-  const [open, setOpen] = React.useState(false)
+  const [open, setOpen] = React.useState(Boolean(initialOpen))
   const [manual, setManual] = React.useState(null)
   const [name, setName] = React.useState(() => filename.replace(/\.[^.]+$/, ''))
   const [suffix, setSuffix] = React.useState('')

@@ -2950,6 +2950,10 @@ await check('Antigravity MCP server & Studio bundle enforce per-session loopback
     assert.equal(card.uri, cardUri)
     assert.ok(card.text.includes('data-nai-view="card"'))
     assert.ok(card.text.includes('.nai-chat-stage') && card.text.includes('nai-ag-cards'))
+    assert.ok(card.text.includes('--dsw-alias-bg-base'), 'Antigravity theme must define --dsw-alias-bg-base for dark context menu')
+    assert.ok(card.text.includes('id="nai-ag-css"'), 'Antigravity styles must stay isolated from #nai-imagegen-side-css')
+    const cardTok = card.text.match(/window\.__NAI_SESSION_TOKEN__\s*=\s*"([0-9a-f]{48})"/)?.[1]
+    assert.ok(cardTok && card.text.split(cardTok).length - 1 === 1, 'chat-card.html must inject session token exactly once')
     const readRes = await rpc('resources/read', { uri: 'ui://nai-imagegen/studio.html' })
     const content = readRes.contents?.[0]
     assert.equal(content?.mimeType, 'text/html;profile=mcp-app')

@@ -34,7 +34,12 @@ function inlineName(image) {
 }
 function isOurOutput(image) {
   const src = String(image?.getAttribute?.('src') ?? image?.src ?? '')
-  return Boolean(inlineName(image)) || /^\/nai-imagegen\/api\/file\?/.test(src)
+  const alt = String(image?.getAttribute?.('alt') ?? '')
+  return (
+    Boolean(inlineName(image)) ||
+    /^(?:https?:\/\/127\.0\.0\.1(?::\d+)?)?\/nai-imagegen\/api\/file\?/.test(src) ||
+    (alt === GENERATED_ALT && /^\/attachments\/v1\/objects\//.test(src))
+  )
 }
 
 function markImage(image, info = {}) {
@@ -144,7 +149,7 @@ function openImageMenu(image, x, y, t) {
   menu.style.cssText =
     'position:fixed;z-index:2147483000;min-width:172px;padding:4px;' +
     'border-radius:var(--dsw-radius-md,6px);border:1px solid var(--dsw-alias-border-l1,#d0d0d5);' +
-    'background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,inherit);' +
+    'background:var(--dsw-alias-bg-base,var(--dsw-alias-bg-layer-1,#fff));color:var(--dsw-alias-label-primary,inherit);' +
     'box-shadow:0 6px 24px rgba(0,0,0,0.18);font-size:12px'
   menu.append(
     item(t('copyImage'), () => copyImageToClipboard(image)),
@@ -185,7 +190,7 @@ function installImageMenu(t) {
     if (image === null) {
       const candidate = target.closest('img')
       if (candidate !== null && isOurOutput(candidate)) {
-        markImage(candidate, { kind: 'transcript', name: nameFromSrc(candidate) })
+        markImage(candidate, { kind: 'transcript', name: inlineName(candidate) || nameFromSrc(candidate) })
         image = candidate
       }
     }

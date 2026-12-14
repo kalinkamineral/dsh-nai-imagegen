@@ -131,6 +131,7 @@ module.exports = {
       chatRetry: 'Retry',
       chatDraw: 'Generate',
       chatDiscardMask: 'Switch images and discard the current mask?',
+      chatConfirmSwitch: 'Switch image',
       blockButton: '🎨 Render',
       blockWorking: 'Rendering…',
       blockDone: 'Rendered',

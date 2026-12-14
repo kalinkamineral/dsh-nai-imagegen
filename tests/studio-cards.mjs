@@ -27,7 +27,7 @@ assert.deepEqual(cardResult('nai_img2img', `![生成图片 · NAI ${name}](</tmp
 const calls = []
 const shared = { renderName, parseChatPrompt, appendBatch, api: async (path) => {
   calls.push(path)
-  if (path === '/gallery?limit=1&offset=0') return { files: [{ name: other }] }
+  if (path.startsWith('/gallery?')) return { files: [{ name: 'user-drop.png' }, { name: other }] }
   assert.ok(path.startsWith('/file-meta?name='))
   return { request: { userPrompt: 'sky', artistId: 7 }, files: [{ name, seed: 1 }, { name: other, seed: 2 }] }
 } }

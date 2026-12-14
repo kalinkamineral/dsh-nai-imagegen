@@ -44,9 +44,11 @@ export async function resolveCard(data, shared, t, signal) {
   }
   let names = data.names
   if (data.kind === 'latest') {
-    const gallery = await api('/gallery?limit=1&offset=0', { signal })
-    if (!gallery.files?.length) throw new Error(t('galleryEmpty'))
-    names = [gallery.files[0].name]
+    const gallery = await api('/gallery?limit=20&offset=0', { signal })
+    const rows = Array.isArray(gallery.files) ? gallery.files : []
+    const newest = rows.find((row) => typeof row?.name === 'string' && renderName.test(row.name))
+    if (!newest) throw new Error(t('galleryEmpty'))
+    names = [newest.name]
   }
   if (!Array.isArray(names) || !names.length || !names.every((name) => typeof name === 'string' && renderName.test(name))) {
     throw new Error(t('chatMissing'))
@@ -86,7 +88,7 @@ export function studioCardComponents(React, shared, t) {
       }).catch((err) => {
         if (!signal.aborted) setError(err instanceof SyntaxError ? t('sideJsonBad') : err.message || t('failed'))
       }).finally(() => { if (!signal.aborted) setLoading(false) })
-      return () => { controller.abort(); observer?.disconnect(); card?.dispose() }
+      return () => { controller.abort(); observer?.disconnect(); card?.dispose(); onBusy?.(false) }
     }, [data, panelAction, onBusy])
     return h(React.Fragment, null,
       error ? h('div', { className: 'nai-ag-note', role: 'alert' }, error) : null,

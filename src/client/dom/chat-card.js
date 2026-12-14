@@ -38,7 +38,8 @@ function promptEditor(body, t, notify) {
     return node
   }
   const positive = add(t('sidePositive'), body.prompt, 4)
-  const negative = add(t('sideNegative'), body.negativePrompt, 2)
+  const initialNegative = body.negativePrompt ?? body.caption?.baseNegative ?? ''
+  const negative = add(t('sideNegative'), initialNegative, 2)
   const characters = (body.caption?.characters ?? []).map((row, i) => {
     const prefix = `${t('sideCharTok')} ${row.name || i + 1} · `
     return { row, pos: add(prefix + t('sidePositive'), row.positive, 2), neg: add(prefix + t('sideNegative'), row.negative, 1) }
@@ -70,8 +71,15 @@ function promptEditor(body, t, notify) {
     const next = { ...body, prompt: positive.value.trim() }
     if (!next.prompt && !characters.some(({ pos }) => pos.value.trim())) { positive.focus(); return null }
     if (negative.value.trim()) next.negativePrompt = negative.value.trim()
-    else if (body.negativePrompt != null) next.negativePrompt = ''
-    if (body.caption) next.caption = { ...body.caption, base: next.prompt, characters: characters.map(({ row, pos, neg }) => ({ ...row, positive: pos.value, negative: neg.value })) }
+    else if (body.negativePrompt != null || body.caption?.baseNegative != null) next.negativePrompt = ''
+    if (body.caption) {
+      next.caption = {
+        ...body.caption,
+        base: next.prompt,
+        baseNegative: '',
+        characters: characters.map(({ row, pos, neg }) => ({ ...row, positive: pos.value, negative: neg.value }))
+      }
+    }
     if (shape.value) [next.width, next.height] = shape.value.split('×').map(Number)
     if (Number(count.value) > 1) next.nSamples = Number(count.value)
     else delete next.nSamples

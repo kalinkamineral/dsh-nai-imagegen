@@ -99,6 +99,7 @@ function decorate(pre, t, deferAuto = false) {
   const host = pre.parentElement ?? pre
   const previous = decorated.get(pre)
   if (previous) {
+    if (previous.card.isBusy() && previous.card.root.isConnected !== false) return previous
     if (previous.text === text && previous.language === language && previous.host === host && previous.card.root.isConnected !== false) return previous
     removeBlock(previous)
   }

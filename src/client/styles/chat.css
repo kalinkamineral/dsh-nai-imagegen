@@ -16,7 +16,7 @@
   font:13px/1.5 system-ui,'Microsoft YaHei',sans-serif;white-space:normal;text-align:start;
   overflow-wrap:anywhere;letter-spacing:normal;user-select:text;
 }
-.nai-chat-card *, .nai-chat-card *::before { box-sizing:border-box }
+.nai-chat-card *, .nai-chat-card *::before, .nai-chat-card *::after { box-sizing:border-box }
 .nai-chat-card [hidden], .nai-chat-card :is(.nai-chat-footer,.nai-chat-options-area,.nai-chat-tools):empty { display:none !important }
 .nai-chat-card ::selection { background:color-mix(in srgb,var(--nc-ink) 20%,transparent) }
 .nai-chat-heading,.nai-chat-actions,.nai-chat-tools,.nai-chat-more,.nai-chat-progress,.nai-chat-film,.nai-chat-status {
@@ -58,7 +58,7 @@
 .nai-chat-options { display:grid;grid-template-columns:minmax(0,1fr) 120px 72px;gap:8px }
 .nai-chat-footer > button.nai-chat-primary { margin:0 12px 12px auto;display:flex }
 .nai-chat-status { color:var(--nc-sub);padding-top:0;font-size:12px }
-.nai-chat-status[data-error=true] { color:var(--nc-ink) }
+.nai-chat-status[data-error=true] { color:var(--bad, #c93b3b) }
 .nai-chat-progress { background:var(--nc-wash);margin-top:8px;justify-content:space-between }
 .nai-chat-meter { flex:1 1 60px;min-width:40px;height:6px;max-width:100%;accent-color:var(--nc-ink) }
 /* Contact sheet for the latest batch; the separate strip keeps previous draws accessible. */
@@ -98,7 +98,7 @@
 }
 @container nai-chat (max-width:380px) {
   .nai-chat-actions { display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px }
-  .nai-chat-card .nai-chat-actions :is(button,a.nai-chat-button) { grid-column:span 2;min-width:0;padding-inline:4px }
+  .nai-chat-card .nai-chat-actions :is(button,a.nai-chat-button) { grid-column:span 2;min-width:0;padding-inline:4px;overflow:hidden;text-overflow:ellipsis }
   .nai-chat-card .nai-chat-actions button.nai-chat-link { margin-inline-start:0 }
   .nai-chat-actions:has(:nth-child(5))>:nth-child(-n+2) { grid-column:span 3 !important }
 }

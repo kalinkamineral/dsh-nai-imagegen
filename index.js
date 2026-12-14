@@ -1560,7 +1560,7 @@ async function resolveVibes(options, config, sourceDir) {
 
 /** Match a whole, contiguous artist fragment, never a partial tag or a character's own tags. */
 function missingFragment(fragment, text) {
-  const key = (value) => String(value ?? '').split(',').map((tag) => tag.trim()).filter(Boolean).join(',')
+  const key = (value) => String(value ?? '').split(/[,\r\n]+/).map((tag) => tag.trim()).filter(Boolean).join(',')
   const part = key(fragment)
   return !part || `,${key(text)},`.includes(`,${part},`) ? '' : fragment.trim()
 }
@@ -2893,13 +2893,27 @@ export function apply(ctx) {
           ...(vibeList(args).length === 0 ? {} : { vibes: vibeList(args) }),
           signal: exec?.signal
         })
-        // Paths, seeds and diagnostics remain available in the structured result.
+        // Keep concise per-file seed + lossless PNG basename (for `nai_read_image` / follow-ups)
+        // and high artist-dominance warnings while instructing the model not to echo diagnostics unless asked.
+        const fileMeta = files.map((file, index) => {
+          const bits = [file.name]
+          if (file.seed !== null && file.seed !== undefined) bits.push(`seed ${file.seed}`)
+          if (file.previewBytes && file.bytes) bits.push(`JPG ${(file.previewBytes / 1024).toFixed(0)}KB / PNG ${(file.bytes / 1024).toFixed(0)}KB`)
+          return `${index + 1}. ${bits.join(' · ')}`
+        })
         const text = [
           [`已生成 ${files.length} 张 · ${request.width}×${request.height} · ${request.steps} 步`,
             artist ? `画师串「${artist}」` : '',
             block?.characters?.length ? `角色 ${block.characters.length}` : ''
           ].filter(Boolean).join(' · '),
+          ...(artistWeight === null || artistWeight.shareOfPositive < 25
+            ? []
+            : [
+                `⚠ 画师串占了正向的 ${artistWeight.shareOfPositive}%（${artistWeight.positiveChars} / ${request.prompt.length} 字符），` +
+                  `负向也并入了 ${artistWeight.negativeChars} 字符。要严格按提示词出图可传 artist_id: -1。`
+              ]),
           ...(block?.notes ?? []),
+          ...fileMeta,
           '',
           formatInlineDisplayBlock(files)
         ].join('\n')

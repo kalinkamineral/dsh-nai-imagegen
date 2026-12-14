@@ -3290,12 +3290,21 @@ function NaiPanel(props) {
 
   // Chat sends a selected gallery file only to a visible, idle workbench.
   const panelRoot = React.useRef(null)
-  React.useEffect(() => registerPanel((action, name) => {
+  const [pendingInpaintName, setPendingInpaintName] = React.useState('')
+  const panelActionRef = React.useRef(null)
+  panelActionRef.current = (action, name) => {
     const root = panelRoot.current
     if (!root?.getClientRects().length || busy) return false
     const scroll = (selector) => requestAnimationFrame(() => root.querySelector(selector)?.scrollIntoView({ block: 'nearest' }))
     if (action === 'inpaint') {
-      if (maskDirty && !window.confirm(t('chatDiscardMask'))) return 'cancel'
+      if (maskDirty) {
+        // Non-modal inline confirmation works in both DSH and sandboxed MCP App iframes (no window.confirm).
+        setPendingInpaintName(name)
+        setSideNav('edit')
+        setEditTool('inpaint')
+        return true
+      }
+      setPendingInpaintName('')
       editRender(name)
     } else if (action === 'gallery') {
       setGallerySubTab('history')
@@ -3312,12 +3321,17 @@ function NaiPanel(props) {
     } else if (action === 'read') {
       const seq = ++readSeq.current
       setBusy('png-read')
+      setPngMeta(null)
+      setError('')
+      setNotice('')
       api('/png-meta?name=' + encodeURIComponent(name)).then((record) => {
         if (seq !== readSeq.current) return
-        setPngRead({ ...record, name, seq })
+        setPngRead({ ...record, name, seq, autoOpen: true })
         setSideNav('create')
         scroll('.nai-s-reader')
-      }).catch((err) => setError(routeError(err))).finally(() => { if (seq === readSeq.current) setBusy('') })
+      }).catch((err) => {
+        if (seq === readSeq.current) setError(routeError(err))
+      }).finally(() => { if (seq === readSeq.current) setBusy('') })
     } else if (action === 'i2i') {
       setBusy('upload')
       fetch(API + '/file?name=' + encodeURIComponent(name)).then(async (res) => {
@@ -3329,7 +3343,8 @@ function NaiPanel(props) {
       }).catch((err) => { setError(routeError(err)); setBusy('') })
     } else return false
     return true
-  }))
+  }
+  React.useEffect(() => registerPanel((action, name) => panelActionRef.current?.(action, name) ?? false), [])
 
   // A result App may open its own panel on an explicit user action. Wait
   // for the initial form before handing the action to the registered panel.
@@ -3337,6 +3352,7 @@ function NaiPanel(props) {
   const handled = React.useRef(null)
   React.useEffect(() => {
     if (!form || !pendingAction || handled.current === pendingAction) return
+    if (!panelRoot.current?.getClientRects().length) return
     handled.current = pendingAction
     if (!sendToPanel(pendingAction.action, pendingAction.name)) setError(t('chatOpenPanel'))
   }, [pendingAction, form])
@@ -4367,7 +4383,7 @@ function NaiPanel(props) {
             String(pngRead.caption?.base ?? '').trim() === '' && (pngRead.caption?.characters ?? []).length === 0
               ? h('p', { className: 'nai-s-hint', style: { margin: 0 } }, t('sidePngReaderEmpty'))
               : String(pngRead.caption?.base ?? '').trim()
-                ? h(ArtistExtract, { key: pngRead.seq, source: pngRead.caption.base, filename: pngRead.name, onSave: saveExtractedArtist, t })
+                ? h(ArtistExtract, { key: pngRead.seq, source: pngRead.caption.base, filename: pngRead.name, initialOpen: pngRead.autoOpen === true, onSave: saveExtractedArtist, t })
                 : null,
             String(pngRead.caption?.baseNegative ?? '').trim() === ''
               ? null
@@ -7077,12 +7093,46 @@ function NaiPanel(props) {
               )
             )
           ),
+          pendingInpaintName
+            ? h(
+                'div',
+                { className: 'nai-s-flash', 'data-tone': 'warn', role: 'alert' },
+                h('span', null, t('chatDiscardMask')),
+                h('button', {
+                  type: 'button',
+                  className: 'nai-s-flash-link',
+                  onClick: () => {
+                    const target = pendingInpaintName
+                    setPendingInpaintName('')
+                    editRender(target)
+                  }
+                }, t('chatConfirmSwitch')),
+                h('button', { type: 'button', onClick: () => setPendingInpaintName('') }, t('sideCancel'))
+              )
+            : null,
           error
             ? h(
                 'div',
                 { className: 'nai-s-flash', 'data-tone': 'bad', role: 'alert' },
                 h('span', null, error),
-                errorLog && errorLog.message === error ? h('button', { type: 'button', className: 'nai-s-flash-link', onClick: () => openLogEntry(errorLog.id) }, t('sideLogOpen')) : null,
+                pendingInpaintName
+            ? h(
+                'div',
+                { className: 'nai-s-flash', 'data-tone': 'warn', role: 'alert' },
+                h('span', null, t('chatDiscardMask')),
+                h('button', {
+                  type: 'button',
+                  className: 'nai-s-flash-link',
+                  onClick: () => {
+                    const target = pendingInpaintName
+                    setPendingInpaintName('')
+                    editRender(target)
+                  }
+                }, t('chatConfirmSwitch')),
+                h('button', { type: 'button', onClick: () => setPendingInpaintName('') }, t('sideCancel'))
+              )
+            : null,
+          errorLog && errorLog.message === error ? h('button', { type: 'button', className: 'nai-s-flash-link', onClick: () => openLogEntry(errorLog.id) }, t('sideLogOpen')) : null,
                 h('button', { type: 'button', 'aria-label': '×', onClick: () => { setError(''); setErrorLog(null) } }, '×')
               )
             : null,
